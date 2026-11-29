@@ -7,6 +7,7 @@ bolding, line items, bank remittance details, and direct WhatsApp click links.
 
 import urllib.parse
 from datetime import datetime
+import database
 
 def format_date_str(d_val):
     if not d_val:
@@ -21,9 +22,10 @@ def format_date_str(d_val):
         return d_val.strftime("%d %b %Y")
     return str(d_val)
 
-def build_whatsapp_message(quote_payload, calc_result, quote_id=None, settings=None):
+def build_whatsapp_message(quote_payload, calc_result, quote_id=None, settings=None, office_snapshot=None):
     """
     Constructs a professional WhatsApp text message for the client/agent.
+    Dynamically loads issuing office details and bank coordinates from Master/Settings.
     """
     settings = settings or {}
     q_id = quote_id or quote_payload.get("quotation_id") or "DRAFT-QUOTE"
@@ -105,17 +107,36 @@ def build_whatsapp_message(quote_payload, calc_result, quote_id=None, settings=N
     text += f"• *Per Passenger (Adult/Child):* {cur} {per_pax:,.2f}\n"
     text += f"• *TOTAL PACKAGE PRICE:* *{cur} {total_price:,.2f}*\n\n"
     
-    # 5. Bank & Terms
-    bank_name = settings.get("BANK_NAME", "Kasikornbank PCL (Bangkok, Thailand)")
-    acc_no = settings.get("ACCOUNT_NO_THB", "045-8-12345-6")
-    swift = settings.get("SWIFT_CODE", "KASITHBK")
+    # 5. Dynamic Issuing Office & Bank Details
+    if not office_snapshot:
+        issuing_off = quote_payload.get("issuing_office", settings.get("DEFAULT_ISSUING_OFFICE", "Thailand Office (Pattaya)"))
+        office_snapshot = database.get_document_company_snapshot(issuing_off)
+        
+    bank = office_snapshot.get("bank", {})
+    if bank and bank.get("bank_name") and bank.get("account_number"):
+        cntry = bank.get("country", office_snapshot.get("country", "Thailand"))
+        text += f"🏦 *Remittance Bank ({cntry}):*\n"
+        swift_str = f" | SWIFT: {bank.get('swift_code')}" if bank.get("swift_code") else ""
+        ifsc_str = f" | IFSC: {bank.get('ifsc_code')}" if bank.get("ifsc_code") else ""
+        text += f"Bank: {bank.get('bank_name')} | A/C: {bank.get('account_number')}{swift_str}{ifsc_str}\n\n"
+    elif settings.get("BANK_NAME") and settings.get("ACCOUNT_NO_THB"):
+        text += f"🏦 *Remittance Bank:*\n"
+        text += f"Bank: {settings.get('BANK_NAME')} | A/C: {settings.get('ACCOUNT_NO_THB')}\n\n"
     
-    text += "🏦 *Remittance Bank (Thailand):*\n"
-    text += f"Bank: {bank_name} | A/C: {acc_no} | SWIFT: {swift}\n\n"
     text += "⚠️ *Terms:* Rates net & confidential, valid for 7 days.\n"
     text += "━━━━━━━━━━━━━━━━━━━━━━\n"
-    text += "*TriptoAsia DMC Co., Ltd. • Bangkok, Thailand*\n"
-    text += "📞 Reservations / WhatsApp: +66 2 712 9900 | ✉️ bookings@triptoasia.com"
+    
+    # Company Footer dynamically from Office Snapshot
+    legal_name = office_snapshot.get("legal_name") or office_snapshot.get("office_name") or "TriptoAsia Co., Ltd."
+    city = office_snapshot.get("city") or "Pattaya"
+    country_name = office_snapshot.get("country_name") or "Thailand"
+    phone = office_snapshot.get("whatsapp") or office_snapshot.get("phone") or "+66 66 113 6121"
+    email = office_snapshot.get("email") or "sales.triptoasia@gmail.com"
+    
+    text += f"*{legal_name} • {city}, {country_name}*\n"
+    text += f"📞 Hotline / WhatsApp: {phone} | ✉️ {email}"
+    
+    return text
     
     return text
 

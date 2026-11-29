@@ -175,11 +175,11 @@ def render_settings():
                     <div style="font-size: 11px; color: #64748b; margin-top: 2px;">{tha_prof.get('legal_entity_name', 'TriptoAsia DMC Co., Ltd.')}</div>
                     <hr style="margin: 10px 0; border: none; border-top: 1px solid #f1f5f9;">
                     <div style="font-size: 12px; color: #334155; line-height: 1.5;">
-                        <b>📍 Bangkok HQ:</b> {tha_prof.get('registered_address', '88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand')}<br>
-                        <b>📍 Pattaya Branch:</b> {tha_prof.get('branch_address', 'Beach Road, Pattaya City, Chonburi, Thailand')}<br>
-                        <b>📞 Phone:</b> {tha_prof.get('phone1', '+66 2 712 9900 / +66 81 234 5678')}<br>
-                        <b>✉️ Reservations:</b> {tha_prof.get('reservations_email', 'reservations@triptoasia.com')}<br>
-                        <b>🏦 Bank Accounts Configured:</b> {len(tha_banks)} (Default: {next((b['bank_name'] for b in tha_banks if b['is_default']), 'Kasikornbank')})<br>
+                        <b>📍 Registered Head Office (Pattaya):</b> {tha_prof.get('registered_address', '98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150')}<br>
+                        <b>📍 Operating Office:</b> {tha_prof.get('operating_address', '98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150')}<br>
+                        <b>📞 Phone:</b> {tha_prof.get('phone1', '+66 66 113 6121')}<br>
+                        <b>✉️ Reservations:</b> {tha_prof.get('reservations_email', 'sales.triptoasia@gmail.com')}<br>
+                        <b>🏦 Bank Accounts Configured:</b> {len(tha_banks)} (Default: {next((b['bank_name'] for b in tha_banks if b['is_default']), 'None (Blank by default)')})<br>
                         <b>📜 Tourism Licence:</b> TAT: {next((s['reg_number'] for s in tha_stat if 'TAT' in s['reg_type']), '11/12345')} (Active), Tax ID: {next((s['reg_number'] for s in tha_stat if 'Tax' in s['reg_type']), '0105566012345')}
                     </div>
                 </div>
@@ -258,32 +258,32 @@ def render_settings():
     # TAB 3: THAILAND OFFICE PROFILE
     # =========================================================================
     with tab_thai_prof:
-        st.markdown("### 🇹🇭 Thailand Office – Company & Contact Details")
-        st.caption("Retain existing Bangkok head office and configure Pattaya branch operations and TAT licensing.")
+        st.markdown("### 🇹🇭 Thailand Office – Registered Head Office (Pattaya)")
+        st.caption("Manage Thailand legal entity, Pattaya registered head office, TAT licensing and operating channels.")
         
         cur_th = database.get_office_profile("Thailand")
         
         tc1, tc2 = st.columns(2)
         with tc1:
             st.markdown("#### Legal & Trade Details")
-            th_c_name = st.text_input("Registered Company Name", value=cur_th.get("legal_entity_name", "TriptoAsia DMC Co., Ltd."))
-            th_off_name = st.text_input("Office Display Name", value=cur_th.get("office_name", "TriptoAsia DMC Co., Ltd."))
+            th_c_name = st.text_input("Registered Company Name", value=cur_th.get("legal_entity_name", "TriptoAsia Co., Ltd."))
+            th_off_name = st.text_input("Office Display Name", value=cur_th.get("office_name", "TriptoAsia Co., Ltd. (Pattaya)"))
             th_trade_name = st.text_input("Trade Name", value=cur_th.get("trade_name", "TriptoAsia Thailand"))
-            th_director = st.text_input("Company Director / Authorised Person", value=cur_th.get("director_name", "Khun Somchai"))
+            th_director = st.text_input("Company Director / Authorised Person", value=cur_th.get("director_name", "Managing Director"))
             
-            st.markdown("#### Bangkok Registered Head Office")
-            th_reg_addr = st.text_area("Registered Office Address (Bangkok)", value=cur_th.get("registered_address", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand"), height=70)
-            th_op_addr = st.text_area("Operating Office Address", value=cur_th.get("operating_address", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand"), height=70)
-            th_br_addr = st.text_area("Pattaya Branch Office Address", value=cur_th.get("branch_address", "Pattaya Branch: 245/18 Beach Road, Pattaya City, Chonburi 20150, Thailand"), height=70)
+            st.markdown("#### Pattaya Registered Head Office")
+            th_reg_addr = st.text_area("Registered Office Address (Pattaya)", value=cur_th.get("registered_address", "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150"), height=70)
+            th_op_addr = st.text_area("Operating Office Address", value=cur_th.get("operating_address", "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150"), height=70)
+            th_br_addr = st.text_area("Branch / Secondary Office Address", value=cur_th.get("branch_address", "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150"), height=70)
             
         with tc2:
             st.markdown("#### Communications & Hotlines")
-            th_phone1 = st.text_input("Telephone Hotline", value=cur_th.get("phone1", "+66 2 712 9900 / +66 81 234 5678"))
-            th_phone2 = st.text_input("Mobile / Emergency Contact", value=cur_th.get("phone2", "+66 81 234 5678"))
-            th_whatsapp = st.text_input("WhatsApp Inbound Concierge", value=cur_th.get("whatsapp", "+66 81 234 5678"))
-            th_res_email = st.text_input("Reservations Email", value=cur_th.get("reservations_email", "reservations@triptoasia.com"))
-            th_acc_email = st.text_input("Accounts Email", value=cur_th.get("accounts_email", "accounts@triptoasia.com"))
-            th_website = st.text_input("Website URL", value=cur_th.get("website", "https://www.triptoasia.com"))
+            th_phone1 = st.text_input("Telephone Hotline", value=cur_th.get("phone1", "+66 66 113 6121"))
+            th_phone2 = st.text_input("Mobile / Emergency Contact", value=cur_th.get("phone2", "+66 66 113 6121"))
+            th_whatsapp = st.text_input("WhatsApp Inbound Concierge", value=cur_th.get("whatsapp", "+66 66 113 6121"))
+            th_res_email = st.text_input("Reservations Email", value=cur_th.get("reservations_email", "sales.triptoasia@gmail.com"))
+            th_acc_email = st.text_input("Accounts Email", value=cur_th.get("accounts_email", "sales.triptoasia@gmail.com"))
+            th_website = st.text_input("Website URL", value=cur_th.get("website", "https://www.triptoasiadmc.com"))
 
         st.markdown("---")
         if st.button("💾 Save Thailand Office Profile", type="primary"):
@@ -295,9 +295,9 @@ def render_settings():
                 "registered_address": th_reg_addr,
                 "operating_address": th_op_addr,
                 "branch_address": th_br_addr,
-                "city": "Bangkok",
-                "state": "Bangkok",
-                "pincode": "10110",
+                "city": "Pattaya",
+                "state": "Chonburi",
+                "pincode": "20150",
                 "country_name": "Thailand",
                 "phone1": th_phone1,
                 "phone2": th_phone2,

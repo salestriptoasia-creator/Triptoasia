@@ -564,17 +564,17 @@ def seed_initial_data(conn):
         c.execute("SELECT COUNT(*) FROM system_settings")
         if c.fetchone()[0] == 0:
             settings = [
-                ("COMPANY_NAME", "TriptoAsia DMC Co., Ltd."),
-                ("COMPANY_ADDRESS", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand"),
-                ("COMPANY_PHONE", "+66 2 712 9900 / +66 81 234 5678"),
-                ("COMPANY_EMAIL", "reservations@triptoasia.com"),
+                ("COMPANY_NAME", "TriptoAsia Co., Ltd."),
+                ("COMPANY_ADDRESS", "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150"),
+                ("COMPANY_PHONE", "+66 66 113 6121"),
+                ("COMPANY_EMAIL", "sales.triptoasia@gmail.com"),
                 ("COMPANY_TAX_ID", "0105566012345"),
                 ("DEFAULT_CURRENCY", "THB"),
                 ("DEFAULT_MARKUP", "20.0"),
-                ("BANK_NAME", "Kasikornbank PCL (Bangkok, Thailand)"),
-                ("ACCOUNT_NAME", "TriptoAsia DMC Co., Ltd."),
-                ("ACCOUNT_NO_THB", "045-8-12345-6"),
-                ("SWIFT_CODE", "KASITHBK")
+                ("BANK_NAME", ""),
+                ("ACCOUNT_NAME", ""),
+                ("ACCOUNT_NO_THB", ""),
+                ("SWIFT_CODE", "")
             ]
             c.executemany("""
                 INSERT OR IGNORE INTO system_settings
@@ -592,19 +592,19 @@ def seed_initial_data(conn):
                     "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
                     "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
                     "Ahmedabad Branch: 304, Silicon Valley, Shivranjani Cross Roads, Ahmedabad, Gujarat 380015",
-                    "+91 98765 43210", "+91 281 2345678", "+91 98765 43210",
-                    "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com", "accounts.in@triptoasia.com",
-                    "https://www.triptoasia.com", "Harshil Patel", "sales.triptoasia@gmail.com", "Director - India Operations", "Active"
+                    "+91 8090004676", "", "+91 8090004676",
+                    "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com",
+                    "https://www.triptoasiadmc.com", "Alvira", "sales.triptoasia@gmail.com", "Director - India Operations", "Active"
                 ),
                 (
-                    "OFF_THA_01", "Thailand", "TriptoAsia DMC Co., Ltd.", "TriptoAsia DMC Co., Ltd.", "TriptoAsia Thailand",
-                    "88/12 Sukhumvit Soi 55", "Thonglor", "Bangkok", "Bangkok", "10110", "Thailand",
-                    "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
-                    "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
-                    "Pattaya Branch: 245/18 Beach Road, Pattaya City, Chonburi 20150, Thailand",
-                    "+66 2 712 9900", "+66 81 234 5678", "+66 81 234 5678",
-                    "reservations@triptoasia.com", "reservations@triptoasia.com", "accounts@triptoasia.com",
-                    "https://www.triptoasia.com", "Khun Somchai", "somchai@triptoasia.com", "Managing Director", "Active"
+                    "OFF_THA_01", "Thailand", "TriptoAsia Co., Ltd. (Pattaya)", "TriptoAsia Co., Ltd.", "TriptoAsia Thailand",
+                    "98, Pattaya Sai Song Soi 17", "Bang Lamung", "Pattaya", "Chonburi", "20150", "Thailand",
+                    "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150",
+                    "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150",
+                    "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150",
+                    "+66 66 113 6121", "+66 66 113 6121", "+66 66 113 6121",
+                    "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com",
+                    "https://www.triptoasiadmc.com", "Managing Director", "sales.triptoasia@gmail.com", "Managing Director", "Active"
                 )
             ]
             c.executemany("""
@@ -613,41 +613,7 @@ def seed_initial_data(conn):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, offices)
 
-        # 12. Check bank_accounts
-        c.execute("SELECT COUNT(*) FROM bank_accounts")
-        if c.fetchone()[0] == 0:
-            banks = [
-                (
-                    "BNK_THA_01", "Thailand", "Kasikornbank PCL (Bangkok, Thailand)", "TriptoAsia DMC Co., Ltd.",
-                    "045-8-12345-6", "Current", "", "KASITHBK", "Thonglor Branch, Bangkok",
-                    "88/12 Sukhumvit Soi 55, Bangkok 10110", "THB", "", "+66 2 712 9900",
-                    "Intermediary Bank: Standard Chartered Bank New York, SWIFT: SCBLUS33", 1, "Active"
-                ),
-                (
-                    "BNK_THA_02", "Thailand", "Bangkok Bank Public Company Limited", "TriptoAsia DMC Co., Ltd.",
-                    "101-4-98765-4", "Current", "", "BKKTHBK", "Head Office Silom, Bangkok",
-                    "333 Silom Road, Bangrak, Bangkok 10500", "USD", "", "+66 2 230 1111",
-                    "USD Beneficiary Account for International Wire Transfers", 0, "Active"
-                ),
-                (
-                    "BNK_IND_01", "India", "HDFC Bank Limited", "TriptoAsia Holidays Private Limited",
-                    "50200012345678", "Current", "HDFC0000123", "HDFCINBB", "150 Feet Ring Road Branch, Rajkot",
-                    "RK Empire Ground Floor, 150 Ft Ring Rd, Rajkot, Gujarat 360004", "INR", "triptoasia@hdfcbank",
-                    "+91 281 2345678", "NEFT / RTGS / IMPS Remittances", 1, "Active"
-                ),
-                (
-                    "BNK_IND_02", "India", "ICICI Bank Limited", "TriptoAsia Holidays Private Limited",
-                    "018905001234", "Current", "ICIC0000189", "ICICINBB", "Mavdi Circle Branch, Rajkot",
-                    "Near Mavdi Chowkdi, Rajkot, Gujarat 360004", "INR", "triptoasiapay@icici",
-                    "+91 98765 43210", "Alternate Bank Account for Domestic Indian B2B Partners", 0, "Active"
-                )
-            ]
-            c.executemany("""
-                INSERT OR IGNORE INTO bank_accounts
-                (bank_id, country, bank_name, account_holder, account_number, account_type, ifsc_code, swift_code, branch_name, branch_address, currency, upi_id, contact_details, international_transfer_details, is_default, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, banks)
-
+        # 12. Check bank_accounts (Blank by default - user adds later)
         # 13. Check statutory_registrations
         c.execute("SELECT COUNT(*) FROM statutory_registrations")
         if c.fetchone()[0] == 0:
@@ -656,10 +622,10 @@ def seed_initial_data(conn):
                 ("REG_IND_02", "India", "GSTIN", "24AAACT1234P1Z5", "TriptoAsia Holidays Private Limited", "Gujarat", "01-07-2017", "", "Active", "Principal Place: Rajkot, Gujarat"),
                 ("REG_IND_03", "India", "CIN", "U63040GJ2018PTC102345", "TriptoAsia Holidays Private Limited", "Gujarat", "15-05-2018", "", "Active", "ROC Ahmedabad, Ministry of Corporate Affairs"),
                 ("REG_IND_04", "India", "Udyam", "UDYAM-GJ-20-0012345", "TriptoAsia Holidays Private Limited", "Gujarat", "10-08-2020", "", "Active", "MSME Travel Services Registration"),
-                ("REG_THA_01", "Thailand", "DBD Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Department of Business Development, Ministry of Commerce"),
-                ("REG_THA_02", "Thailand", "Tax Identification Number", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Revenue Department Tax ID"),
-                ("REG_THA_03", "Thailand", "TAT Tourism Licence", "11/12345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-03-2019", "28-02-2027", "Active", "Tourism Authority of Thailand Inbound Travel Licence"),
-                ("REG_THA_04", "Thailand", "VAT Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-02-2019", "", "Active", "Por.Por. 20 Value Added Tax Certificate")
+                ("REG_THA_01", "Thailand", "DBD Registration", "0105566012345", "TriptoAsia Co., Ltd.", "Chonburi", "12-01-2019", "", "Active", "Department of Business Development, Ministry of Commerce"),
+                ("REG_THA_02", "Thailand", "Tax Identification Number", "0105566012345", "TriptoAsia Co., Ltd.", "Chonburi", "12-01-2019", "", "Active", "Revenue Department Tax ID"),
+                ("REG_THA_03", "Thailand", "TAT Tourism Licence", "11/12345", "TriptoAsia Co., Ltd.", "Chonburi", "01-03-2019", "28-02-2027", "Active", "Tourism Authority of Thailand Inbound Travel Licence"),
+                ("REG_THA_04", "Thailand", "VAT Registration", "0105566012345", "TriptoAsia Co., Ltd.", "Chonburi", "01-02-2019", "", "Active", "Por.Por. 20 Value Added Tax Certificate")
             ]
             c.executemany("""
                 INSERT OR IGNORE INTO statutory_registrations
@@ -667,19 +633,7 @@ def seed_initial_data(conn):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, regs)
 
-        # 14. Check lead_passenger_master
-        c.execute("SELECT COUNT(*) FROM lead_passenger_master")
-        if c.fetchone()[0] == 0:
-            passengers = [
-                ("PAX0001", "Mr. Rajesh Sharma", "+91 98111 22334", "+91 98111 22334", "rajesh.sharma@gmail.com", "Indian", "India", "New Delhi", "Z1234567", "VIP Family Holiday Lead", "Active", "2026-01-10 10:00:00"),
-                ("PAX0002", "Mr. Amit Patel", "+91 98222 33445", "+91 98222 33445", "amit.patel@gujaratcorp.com", "Indian", "India", "Ahmedabad", "A9876543", "Corporate Leisure Group Lead", "Active", "2026-01-15 11:30:00"),
-                ("PAX0003", "Mrs. Sneha Gupta", "+91 98444 55667", "+91 98444 55667", "sneha.gupta@outlook.com", "Indian", "India", "Mumbai", "M5678901", "Luxury Honeymoon Couple", "Active", "2026-01-20 14:00:00")
-            ]
-            c.executemany("""
-                INSERT OR IGNORE INTO lead_passenger_master
-                (passenger_id, passenger_name, mobile_number, whatsapp_number, email, nationality, country, city, passport_number, remarks, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, passengers)
+        # 14. Check lead_passenger_master (Blank by default - user creates via Quotation Builder or Master Sheet)
         
         conn.commit()
     except Exception as e:

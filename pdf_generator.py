@@ -64,7 +64,7 @@ def generate_quotation_html(quote_payload, calc_result, quote_id=None, settings=
         legal_name = snapshot.get("legal_name", "TriptoAsia Holidays Private Limited")
         brand_sub = "B2B Travel Partner & India Regional Office"
         addr = snapshot.get("address", "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India")
-        phone = snapshot.get("phone", "+91 98765 43210")
+        phone = snapshot.get("phone", "+91 8090004676")
         email = snapshot.get("email", "sales.triptoasia@gmail.com")
         
         # Statutory
@@ -74,21 +74,24 @@ def generate_quotation_html(quote_payload, calc_result, quote_id=None, settings=
         
         # Bank
         bank_info = snapshot.get("bank", {})
-        bank_name = bank_info.get("bank_name", "HDFC Bank Limited")
+        bank_name = bank_info.get("bank_name", settings.get("BANK_NAME", ""))
         acc_name = bank_info.get("account_holder", legal_name)
-        acc_no = bank_info.get("account_number", "50200012345678")
-        ifsc = bank_info.get("ifsc_code", "HDFC0000123")
-        swift = bank_info.get("swift_code", "HDFCINBB")
-        upi = bank_info.get("upi_id", "triptoasia@hdfcbank")
+        acc_no = bank_info.get("account_number", "")
+        ifsc = bank_info.get("ifsc_code", "")
+        swift = bank_info.get("swift_code", "")
+        upi = bank_info.get("upi_id", "")
         bank_currency = bank_info.get("currency", "INR")
-        wire_note = f"IFSC: <b>{ifsc}</b> &bull; UPI ID: <b>{upi}</b> &bull; NEFT/RTGS Settlement"
+        wire_parts = []
+        if ifsc: wire_parts.append(f"IFSC: <b>{ifsc}</b>")
+        if upi: wire_parts.append(f"UPI ID: <b>{upi}</b>")
+        wire_note = (" &bull; ".join(wire_parts) + " &bull; NEFT/RTGS Settlement") if wire_parts else "NEFT / RTGS Settlement"
     else:
-        office_title = snapshot.get("office_name", "TRIPTOASIA DMC CO., LTD.")
-        legal_name = snapshot.get("legal_name", "TriptoAsia DMC Co., Ltd.")
+        office_title = snapshot.get("office_name", "TRIPTOASIA CO., LTD. (PATTAYA)")
+        legal_name = snapshot.get("legal_name", "TriptoAsia Co., Ltd.")
         brand_sub = "B2B Destination Management Company &bull; Thailand Inbound Specialist"
-        addr = snapshot.get("address", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand")
-        phone = snapshot.get("phone", "+66 2 712 9900 / +66 81 234 5678")
-        email = snapshot.get("email", "reservations@triptoasia.com")
+        addr = snapshot.get("address", "98, Pattaya Sai Song Soi 17, Bang Lamung, Chonburi, Thailand-20150")
+        phone = snapshot.get("phone", "+66 66 113 6121")
+        email = snapshot.get("email", "sales.triptoasia@gmail.com")
         
         # Statutory
         tax_id = snapshot.get("statutory", {}).get("Tax Identification Number", "0105566012345")
@@ -97,12 +100,12 @@ def generate_quotation_html(quote_payload, calc_result, quote_id=None, settings=
         
         # Bank
         bank_info = snapshot.get("bank", {})
-        bank_name = bank_info.get("bank_name", settings.get("BANK_NAME", "Kasikornbank PCL (Bangkok, Thailand)"))
+        bank_name = bank_info.get("bank_name", settings.get("BANK_NAME", ""))
         acc_name = bank_info.get("account_holder", settings.get("ACCOUNT_NAME", legal_name))
-        acc_no = bank_info.get("account_number", settings.get("ACCOUNT_NO_THB", "045-8-12345-6"))
-        swift = bank_info.get("swift_code", settings.get("SWIFT_CODE", "KASITHBK"))
+        acc_no = bank_info.get("account_number", settings.get("ACCOUNT_NO_THB", ""))
+        swift = bank_info.get("swift_code", settings.get("SWIFT_CODE", ""))
         bank_currency = bank_info.get("currency", "THB")
-        wire_note = bank_info.get("international_transfer_details", "Intermediary Bank: Standard Chartered Bank New York &bull; SWIFT: SCBLUS33")
+        wire_note = bank_info.get("international_transfer_details", f"SWIFT: {swift}" if swift else "")
 
     q_id = quote_id or quote_payload.get("quotation_id") or "QTN-2026-DRAFT"
     client = quote_payload.get("client_name") or "Valued Guest"
@@ -456,12 +459,18 @@ def generate_quotation_html(quote_payload, calc_result, quote_id=None, settings=
             <tr>
                 <td style="width: 52%; vertical-align: top; padding-right: 12px;">
                     <div class="bank-box">
+                        {f'''
                         <div style="font-weight: bold; margin-bottom: 4px; font-size: 10.5px;">Official Remittance Bank Details ({bank_currency}):</div>
                         <div>Bank Name: <b>{bank_name}</b></div>
                         <div>Account Name: <b>{acc_name}</b></div>
                         <div>Account No ({bank_currency}): <b>{acc_no}</b></div>
                         <div>{wire_note}</div>
                         <div style="margin-top: 4px; font-size: 8.5px; color: #15803d;">Issuing Jurisdiction: <b>{country} Office</b> &bull; Authorized B2B Settlement</div>
+                        ''' if bank_name and acc_no else f'''
+                        <div style="font-weight: bold; margin-bottom: 4px; font-size: 10.5px;">Official Remittance Bank Details:</div>
+                        <div style="color: #64748b; font-style: italic; margin-top: 4px;">Bank coordinates and settlement details will be provided on the official proforma invoice upon booking confirmation.</div>
+                        <div style="margin-top: 6px; font-size: 8.5px; color: #15803d;">Issuing Jurisdiction: <b>{country} Office</b> &bull; Authorized B2B Settlement</div>
+                        '''}
                     </div>
                 </td>
                 <td style="width: 48%; vertical-align: top;">

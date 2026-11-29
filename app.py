@@ -319,20 +319,36 @@ def main():
             "📋 Quotations & Bookings"
         ]
     
+    if "active_nav_page" not in st.session_state:
+        st.session_state["active_nav_page"] = menu_options[0] if menu_options else "📝 Create Quotation"
+
     if "nav_redirect" in st.session_state and st.session_state["nav_redirect"]:
         redirect_target = st.session_state.pop("nav_redirect")
         if redirect_target in menu_options:
-            st.session_state["main_nav_page"] = redirect_target
+            st.session_state["active_nav_page"] = redirect_target
+            st.session_state["app_main_nav_radio"] = redirect_target
 
-    if "main_nav_page" not in st.session_state or st.session_state["main_nav_page"] not in menu_options:
-        st.session_state["main_nav_page"] = menu_options[0] if menu_options else "📝 Create Quotation"
-        
+    if "main_nav_page" in st.session_state:
+        legacy_target = st.session_state.pop("main_nav_page")
+        if legacy_target in menu_options:
+            st.session_state["active_nav_page"] = legacy_target
+            st.session_state["app_main_nav_radio"] = legacy_target
+
+    if st.session_state["active_nav_page"] not in menu_options:
+        st.session_state["active_nav_page"] = menu_options[0] if menu_options else "📝 Create Quotation"
+
+    def sync_nav_selection():
+        st.session_state["active_nav_page"] = st.session_state.get("app_main_nav_radio", menu_options[0])
+
+    nav_idx = menu_options.index(st.session_state["active_nav_page"]) if st.session_state["active_nav_page"] in menu_options else 0
     selected_page = st.sidebar.radio(
         "Navigation Menu",
         menu_options,
-        index=menu_options.index(st.session_state["main_nav_page"]),
-        key="main_nav_page"
+        index=nav_idx,
+        key="app_main_nav_radio",
+        on_change=sync_nav_selection
     )
+    st.session_state["active_nav_page"] = selected_page
     
     st.sidebar.markdown("---")
     
@@ -349,7 +365,7 @@ def main():
     
     st.sidebar.markdown("""
         <div style="font-size: 11px; color: #cbd5e1; text-align: center; margin-top: 25px;">
-            <b style="color: #ffffff;">TriptoAsia DMC Co., Ltd.</b> &bull; Bangkok<br>
+            <b style="color: #ffffff;">TriptoAsia Co., Ltd.</b> &bull; Pattaya, Thailand<br>
             Version 2.0.0 &bull; Local & Web Deployment
         </div>
     """, unsafe_allow_html=True)
