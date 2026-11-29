@@ -383,224 +383,285 @@ def init_db():
     conn.close()
 
 def seed_initial_data(conn):
-    c = conn.cursor()
-    
-    # Check if destinations seeded
-    c.execute("SELECT COUNT(*) FROM destination_master")
-    if c.fetchone()[0] == 0:
-        dests = [
-            ("DST0001", "Bangkok", "Thailand", "BKK / DMK", "Active", "Capital City & Gateway"),
-            ("DST0002", "Pattaya", "Thailand", "UTP / BKK", "Active", "Beach Resort & Entertainment"),
-            ("DST0003", "Phuket", "Thailand", "HKT", "Active", "Island & Marine Attractions"),
-            ("DST0004", "Krabi", "Thailand", "KBV", "Active", "Beaches, Limestone Cliffs & Islands"),
-            ("DST0005", "Chiang Mai", "Thailand", "CNX", "Active", "Northern Culture & Nature"),
-            ("DST0006", "Koh Samui", "Thailand", "USM", "Active", "Gulf of Thailand Luxury Island")
-        ]
-        c.executemany("INSERT INTO destination_master VALUES (?,?,?,?,?,?)", dests)
-    
-    # Check suppliers
-    c.execute("SELECT COUNT(*) FROM supplier_master")
-    if c.fetchone()[0] == 0:
-        sups = [
-            ("SUP0001", "Siam Hotel Beds", "Hotels", "Khun Chai", "+66 89 111 2233", "chai@siamhotelbeds.com", "Bangkok & Pattaya", "Credit 15 Days", "Kasikornbank 012-3-45678-9", "Active"),
-            ("SUP0002", "ABC Transport", "Transfers & Vehicles", "Khun Prasert", "+66 81 999 8877", "transport@abctransport.co.th", "Bangkok & Pattaya", "Weekly Settlement", "Bangkok Bank 101-4-56789-0", "Active"),
-            ("SUP0003", "Coral Marine Tours", "Sightseeing & Boats", "Khun Somchai", "+66 84 333 4455", "somchai@coralmarine.com", "Pattaya", "Advance Deposit", "Siam Commercial Bank 405-2-34567-8", "Active"),
-            ("SUP0004", "Safari World PCL", "Sightseeing", "Khun Nattaya", "+66 2 914 4100", "sales@safariworld.com", "Bangkok", "Advance Voucher", "Bangkok Bank 056-1-98765-4", "Active"),
-            ("SUP0005", "Andaman Transit", "Transfers & Boats", "Khun Wichai", "+66 82 444 5566", "wichai@andamantransit.com", "Phuket & Krabi", "Credit 7 Days", "Krungthai Bank 302-8-12345-6", "Active")
-        ]
-        c.executemany("INSERT INTO supplier_master VALUES (?,?,?,?,?,?,?,?,?,?)", sups)
+    try:
+        c = conn.cursor()
+        
+        # 1. Check destinations
+        c.execute("SELECT COUNT(*) FROM destination_master")
+        if c.fetchone()[0] == 0:
+            dests = [
+                ("DST0001", "Bangkok", "Thailand", "BKK / DMK", "Active", "Capital City & Gateway"),
+                ("DST0002", "Pattaya", "Thailand", "UTP / BKK", "Active", "Beach Resort & Entertainment"),
+                ("DST0003", "Phuket", "Thailand", "HKT", "Active", "Island & Marine Attractions"),
+                ("DST0004", "Krabi", "Thailand", "KBV", "Active", "Beaches, Limestone Cliffs & Islands"),
+                ("DST0005", "Chiang Mai", "Thailand", "CNX", "Active", "Northern Culture & Nature"),
+                ("DST0006", "Koh Samui", "Thailand", "USM", "Active", "Gulf of Thailand Luxury Island")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO destination_master
+                (destination_id, destination_name, country, airport_code, status, remarks)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, dests)
+        
+        # 2. Check suppliers
+        c.execute("SELECT COUNT(*) FROM supplier_master")
+        if c.fetchone()[0] == 0:
+            sups = [
+                ("SUP0001", "Siam Hotel Beds", "Hotels", "Khun Chai", "+66 89 111 2233", "chai@siamhotelbeds.com", "Bangkok & Pattaya", "Credit 15 Days", "Kasikornbank 012-3-45678-9", "Active"),
+                ("SUP0002", "ABC Transport", "Transfers & Vehicles", "Khun Prasert", "+66 81 999 8877", "transport@abctransport.co.th", "Bangkok & Pattaya", "Weekly Settlement", "Bangkok Bank 101-4-56789-0", "Active"),
+                ("SUP0003", "Coral Marine Tours", "Sightseeing & Boats", "Khun Somchai", "+66 84 333 4455", "somchai@coralmarine.com", "Pattaya", "Advance Deposit", "Siam Commercial Bank 405-2-34567-8", "Active"),
+                ("SUP0004", "Safari World PCL", "Sightseeing", "Khun Nattaya", "+66 2 914 4100", "sales@safariworld.com", "Bangkok", "Advance Voucher", "Bangkok Bank 056-1-98765-4", "Active"),
+                ("SUP0005", "Andaman Transit", "Transfers & Boats", "Khun Wichai", "+66 82 444 5566", "wichai@andamantransit.com", "Phuket & Krabi", "Credit 7 Days", "Krungthai Bank 302-8-12345-6", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO supplier_master
+                (supplier_id, supplier_name, service_type, contact_person, phone, email, destination, payment_terms, bank_details, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, sups)
 
-    # Check vehicles
-    c.execute("SELECT COUNT(*) FROM vehicle_master")
-    if c.fetchone()[0] == 0:
-        vehs = [
-            ("VEH0001", "Toyota Commuter", "Van", 10, 8, "Bangkok", "Yes", "ABC Transport", "Active"),
-            ("VEH0002", "Toyota Commuter VIP", "Van", 9, 7, "Pattaya", "Yes", "ABC Transport", "Active"),
-            ("VEH0003", "Toyota Fortuner", "SUV", 4, 3, "Bangkok", "Yes", "ABC Transport", "Active"),
-            ("VEH0004", "Toyota Camry / Altis", "Sedan", 3, 2, "Bangkok", "Yes", "ABC Transport", "Active"),
-            ("VEH0005", "Toyota Innova", "MPV", 5, 4, "Bangkok", "Yes", "ABC Transport", "Active"),
-            ("VEH0006", "Higer Mini Bus", "Mini Bus", 20, 16, "Bangkok & Pattaya", "Yes", "ABC Transport", "Active"),
-            ("VEH0007", "Scania Coach", "Coach", 40, 35, "Bangkok & Pattaya", "Yes", "ABC Transport", "Active"),
-            ("VEH0008", "Mercedes VIP Coach", "Luxury Coach", 35, 30, "Bangkok", "Yes", "ABC Transport", "Active"),
-            ("VEH0009", "Toyota Commuter", "Van", 10, 8, "Phuket", "Yes", "Andaman Transit", "Active")
-        ]
-        c.executemany("INSERT INTO vehicle_master VALUES (?,?,?,?,?,?,?,?,?)", vehs)
+        # 3. Check vehicles
+        c.execute("SELECT COUNT(*) FROM vehicle_master")
+        if c.fetchone()[0] == 0:
+            vehs = [
+                ("VEH0001", "Toyota Commuter", "Van", 10, 8, "Bangkok", "Yes", "ABC Transport", "Active"),
+                ("VEH0002", "Toyota Commuter VIP", "Van", 9, 7, "Pattaya", "Yes", "ABC Transport", "Active"),
+                ("VEH0003", "Toyota Fortuner", "SUV", 4, 3, "Bangkok", "Yes", "ABC Transport", "Active"),
+                ("VEH0004", "Toyota Camry / Altis", "Sedan", 3, 2, "Bangkok", "Yes", "ABC Transport", "Active"),
+                ("VEH0005", "Toyota Innova", "MPV", 5, 4, "Bangkok", "Yes", "ABC Transport", "Active"),
+                ("VEH0006", "Higer Mini Bus", "Mini Bus", 20, 16, "Bangkok & Pattaya", "Yes", "ABC Transport", "Active"),
+                ("VEH0007", "Scania Coach", "Coach", 40, 35, "Bangkok & Pattaya", "Yes", "ABC Transport", "Active"),
+                ("VEH0008", "Mercedes VIP Coach", "Luxury Coach", 35, 30, "Bangkok", "Yes", "ABC Transport", "Active"),
+                ("VEH0009", "Toyota Commuter", "Van", 10, 8, "Phuket", "Yes", "Andaman Transit", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO vehicle_master
+                (vehicle_id, vehicle_name, vehicle_category, seating_capacity, luggage_capacity, destination, air_conditioning, supplier, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, vehs)
 
-    # Check hotels
-    c.execute("SELECT COUNT(*) FROM hotel_rate_master")
-    if c.fetchone()[0] == 0:
-        htls = [
-            ("HTL0001", "Pattaya", "XYZ Hotel", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1000, 500, 2500, "THB", "Hotel Direct", "01-01-2026", "31-12-2026", "Active"),
-            ("HTL0002", "Pattaya", "Holiday Inn Pattaya", "4 Star", "Standard", "Breakfast", "2 Adults", 900, 450, 2000, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
-            ("HTL0003", "Bangkok", "Berkeley Hotel Pratunam", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1100, 550, 2400, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
-            ("HTL0004", "Bangkok", "Amari Watergate Bangkok", "5 Star", "Executive", "Breakfast", "2 Adults", 1500, 750, 3500, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
-            ("HTL0005", "Phuket", "The Kee Resort Patong", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1200, 600, 2800, "THB", "Andaman Beds", "01-01-2026", "31-12-2026", "Active"),
-            ("HTL0006", "Phuket", "Centara Grand Beach Resort", "5 Star", "Suite", "Breakfast", "2 Adults", 2000, 1000, 4800, "THB", "Andaman Beds", "01-01-2026", "31-12-2026", "Active")
-        ]
-        c.executemany("INSERT INTO hotel_rate_master VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", htls)
+        # 4. Check hotels
+        c.execute("SELECT COUNT(*) FROM hotel_rate_master")
+        if c.fetchone()[0] == 0:
+            htls = [
+                ("HTL0001", "Pattaya", "XYZ Hotel", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1000, 500, 2500, "THB", "Hotel Direct", "01-01-2026", "31-12-2026", "Active"),
+                ("HTL0002", "Pattaya", "Holiday Inn Pattaya", "4 Star", "Standard", "Breakfast", "2 Adults", 900, 450, 2000, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
+                ("HTL0003", "Bangkok", "Berkeley Hotel Pratunam", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1100, 550, 2400, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
+                ("HTL0004", "Bangkok", "Amari Watergate Bangkok", "5 Star", "Executive", "Breakfast", "2 Adults", 1500, 750, 3500, "THB", "Siam Hotel Beds", "01-01-2026", "31-12-2026", "Active"),
+                ("HTL0005", "Phuket", "The Kee Resort Patong", "4 Star", "Deluxe", "Breakfast", "2 Adults", 1200, 600, 2800, "THB", "Andaman Beds", "01-01-2026", "31-12-2026", "Active"),
+                ("HTL0006", "Phuket", "Centara Grand Beach Resort", "5 Star", "Suite", "Breakfast", "2 Adults", 2000, 1000, 4800, "THB", "Andaman Beds", "01-01-2026", "31-12-2026", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO hotel_rate_master
+                (hotel_id, destination, hotel_name, star_category, room_type, meal_plan, occupancy, extra_bed_rate, child_rate, room_rate, currency, supplier, valid_from, valid_to, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, htls)
 
-    # Check transfers
-    c.execute("SELECT COUNT(*) FROM transfer_rate_master")
-    if c.fetchone()[0] == 0:
-        trfs = [
-            ("TRF0001", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0001", 10, 3000, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0002", "Bangkok", "BKK Airport", "Bangkok Hotel", "Private", "VEH0001", 10, 1500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0003", "Bangkok", "DMK Airport", "Bangkok Hotel", "Private", "VEH0001", 10, 1500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0004", "Bangkok", "Bangkok Hotel", "Pattaya Hotel", "Private", "VEH0001", 10, 2500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0005", "Phuket", "HKT Airport", "Patong Hotel", "Private", "VEH0009", 10, 1200, "THB", "Andaman Transit", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0006", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0006", 20, 5500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
-            ("TRF0007", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0007", 40, 9000, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active")
-        ]
-        c.executemany("INSERT INTO transfer_rate_master VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", trfs)
+        # 5. Check transfers
+        c.execute("SELECT COUNT(*) FROM transfer_rate_master")
+        if c.fetchone()[0] == 0:
+            trfs = [
+                ("TRF0001", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0001", "Toyota Commuter", 10, 3000, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0002", "Bangkok", "BKK Airport", "Bangkok Hotel", "Private", "VEH0001", "Toyota Commuter", 10, 1500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0003", "Bangkok", "DMK Airport", "Bangkok Hotel", "Private", "VEH0001", "Toyota Commuter", 10, 1500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0004", "Bangkok", "Bangkok Hotel", "Pattaya Hotel", "Private", "VEH0001", "Toyota Commuter", 10, 2500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0005", "Phuket", "HKT Airport", "Patong Hotel", "Private", "VEH0009", "Toyota Commuter", 10, 1200, "THB", "Andaman Transit", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0006", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0006", "Higer Mini Bus", 20, 5500, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active"),
+                ("TRF0007", "Bangkok", "BKK Airport", "Pattaya Hotel", "Private", "VEH0007", "Scania Coach", 40, 9000, "THB", "ABC Transport", "01-01-2026", "31-12-2026", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO transfer_rate_master
+                (transfer_id, destination, pickup_location, drop_location, transfer_type, vehicle_id, vehicle_name, vehicle_capacity, rate_per_vehicle, currency, supplier, valid_from, valid_to, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, trfs)
 
-    # Check sightseeing
-    c.execute("SELECT COUNT(*) FROM sightseeing_rate_master")
-    if c.fetchone()[0] == 0:
-        sgts = [
-            ("SGT0001", "Pattaya", "Coral Island Speedboat Tour", "Standard", "Per Person", "", 800, 400, 0, 0, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Speedboat transfer, Indian Buffet Lunch", "Water Sports", "Active"),
-            ("SGT0002", "Pattaya", "Coral Island Charter Speedboat", "Standard", "Per Vehicle", "VEH0001", 0, 0, 0, 2500, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Charter Private Speedboat", "Water Sports", "Active"),
-            ("SGT0003", "Bangkok", "Safari World & Marine Park", "Standard", "Per Person", "", 1100, 800, 0, 0, "Safari World", "THB", "01-01-2026", "31-12-2026", "Safari Park + Marine Park + Lunch", "Transfers", "Active"),
-            ("SGT0004", "Bangkok", "Safari World Private Van", "Standard", "Per Vehicle", "VEH0001", 0, 0, 0, 4000, "ABC Transport", "THB", "01-01-2026", "31-12-2026", "Private 10-Seater Van Roundtrip", "Park Admission", "Active"),
-            ("SGT0005", "Pattaya", "Alcazar Cabaret Show", "Standard", "Per Person", "", 600, 350, 0, 0, "Alcazar Theatre", "THB", "01-01-2026", "31-12-2026", "Standard Theatre Seat", "Transfers", "Active"),
-            ("SGT0006", "Phuket", "Phi Phi Island by Speedboat", "Standard", "Per Person", "", 1500, 1100, 0, 0, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Speedboat, Snorkeling, Lunch", "National Park Fee", "Active")
-        ]
-        c.executemany("INSERT INTO sightseeing_rate_master VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", sgts)
+        # 6. Check sightseeing
+        c.execute("SELECT COUNT(*) FROM sightseeing_rate_master")
+        if c.fetchone()[0] == 0:
+            sgts = [
+                ("SGT0001", "Pattaya", "Coral Island Speedboat Tour", "Standard", "Per Person", "", "", 800, 400, 0, 0, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Speedboat transfer, Indian Buffet Lunch", "Water Sports", "Active"),
+                ("SGT0002", "Pattaya", "Coral Island Charter Speedboat", "Standard", "Per Vehicle", "VEH0001", "Toyota Commuter", 0, 0, 0, 2500, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Charter Private Speedboat", "Water Sports", "Active"),
+                ("SGT0003", "Bangkok", "Safari World & Marine Park", "Standard", "Per Person", "", "", 1100, 800, 0, 0, "Safari World", "THB", "01-01-2026", "31-12-2026", "Safari Park + Marine Park + Lunch", "Transfers", "Active"),
+                ("SGT0004", "Bangkok", "Safari World Private Van", "Standard", "Per Vehicle", "VEH0001", "Toyota Commuter", 0, 0, 0, 4000, "ABC Transport", "THB", "01-01-2026", "31-12-2026", "Private 10-Seater Van Roundtrip", "Park Admission", "Active"),
+                ("SGT0005", "Pattaya", "Alcazar Cabaret Show", "Standard", "Per Person", "", "", 600, 350, 0, 0, "Alcazar Theatre", "THB", "01-01-2026", "31-12-2026", "Standard Theatre Seat", "Transfers", "Active"),
+                ("SGT0006", "Phuket", "Phi Phi Island by Speedboat", "Standard", "Per Person", "", "", 1500, 1100, 0, 0, "Coral Marine", "THB", "01-01-2026", "31-12-2026", "Speedboat, Snorkeling, Lunch", "National Park Fee", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO sightseeing_rate_master
+                (sightseeing_id, destination, attraction_name, ticket_category, rate_basis, vehicle_id, vehicle_name, adult_rate, child_rate, infant_rate, vehicle_rate, supplier, currency, valid_from, valid_to, inclusions, exclusions, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, sgts)
 
-    # Check guides
-    c.execute("SELECT COUNT(*) FROM guide_rate_master")
-    if c.fetchone()[0] == 0:
-        guds = [
-            ("GUD0001", "Bangkok", "English", "Full Day", 2500, 1600, "THB", "Thai Tour Guide Association", "Active"),
-            ("GUD0002", "Bangkok", "Hindi", "Full Day", 3000, 2000, "THB", "Thai Tour Guide Association", "Active"),
-            ("GUD0003", "Pattaya", "English", "Full Day", 2200, 1400, "THB", "Pattaya Guide Club", "Active"),
-            ("GUD0004", "Phuket", "English", "Full Day", 2800, 1800, "THB", "Andaman Guides", "Active")
-        ]
-        c.executemany("INSERT INTO guide_rate_master VALUES (?,?,?,?,?,?,?,?,?)", guds)
+        # 7. Check guides
+        c.execute("SELECT COUNT(*) FROM guide_rate_master")
+        if c.fetchone()[0] == 0:
+            guds = [
+                ("GUD0001", "Bangkok", "English", "Full Day", 2500, 1600, "THB", "Thai Tour Guide Association", "Active"),
+                ("GUD0002", "Bangkok", "Hindi", "Full Day", 3000, 2000, "THB", "Thai Tour Guide Association", "Active"),
+                ("GUD0003", "Pattaya", "English", "Full Day", 2200, 1400, "THB", "Pattaya Guide Club", "Active"),
+                ("GUD0004", "Phuket", "English", "Full Day", 2800, 1800, "THB", "Andaman Guides", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO guide_rate_master
+                (guide_id, destination, language, service_type, full_day_rate, half_day_rate, currency, supplier, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, guds)
 
-    # Check extra services
-    c.execute("SELECT COUNT(*) FROM extra_service_master")
-    if c.fetchone()[0] == 0:
-        exts = [
-            ("EXT0001", "Bangkok", "Suvarnabhumi VIP Fast Track Immigration", "Airport Service", "Per Person", 1200, "THB", "Siam Airport VIP", "Active"),
-            ("EXT0002", "Bangkok", "Airport Porterage & Greeting Service", "Airport Service", "Per Person", 300, "THB", "ABC Transport", "Active"),
-            ("EXT0003", "All Thailand", "Tourist 5G Unlimited SIM Card (8 Days)", "Telecom", "Per Unit", 299, "THB", "AIS Thailand", "Active"),
-            ("EXT0004", "Pattaya", "Pattaya Indian Dinner Voucher at Local Restaurant", "Meal", "Per Person", 350, "THB", "Taste of India", "Active")
-        ]
-        c.executemany("INSERT INTO extra_service_master VALUES (?,?,?,?,?,?,?,?,?)", exts)
+        # 8. Check extra services
+        c.execute("SELECT COUNT(*) FROM extra_service_master")
+        if c.fetchone()[0] == 0:
+            exts = [
+                ("EXT0001", "Bangkok", "Suvarnabhumi VIP Fast Track Immigration", "Airport Service", "Per Person", 1200, "THB", "Siam Airport VIP", "Active"),
+                ("EXT0002", "Bangkok", "Airport Porterage & Greeting Service", "Airport Service", "Per Person", 300, "THB", "ABC Transport", "Active"),
+                ("EXT0003", "All Thailand", "Tourist 5G Unlimited SIM Card (8 Days)", "Telecom", "Per Unit", 299, "THB", "AIS Thailand", "Active"),
+                ("EXT0004", "Pattaya", "Pattaya Indian Dinner Voucher at Local Restaurant", "Meal", "Per Person", 350, "THB", "Taste of India", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO extra_service_master
+                (service_id, destination, service_name, category, rate_basis, net_rate, currency, supplier, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, exts)
 
-    # Check agents
-    c.execute("SELECT COUNT(*) FROM agent_markup_master")
-    if c.fetchone()[0] == 0:
-        agts = [
-            ("AGT0001", "Royal Holidays India", "Rajesh Khanna", "New Delhi", "India", "+91 98111 22334", "rajesh@royalholidays.in", "THB", 20.0, 0.0, 500000, "Advance", "Active"),
-            ("AGT0002", "Zenith Vacations Mumbai", "Pooja Mehta", "Mumbai", "India", "+91 98222 33445", "pooja@zenithvacations.com", "INR", 18.0, 0.0, 300000, "Credit 7 Days", "Active"),
-            ("AGT0003", "Bangkok Gateway Tours", "Sompong Tan", "Bangkok", "Thailand", "+66 81 555 6677", "sompong@bkgateway.co.th", "THB", 15.0, 0.0, 100000, "Advance", "Active"),
-            ("AGT0004", "Southern Star Travel", "Venkatesh Iyer", "Chennai", "India", "+91 98444 55667", "venkat@southernstar.in", "THB", 22.0, 0.0, 200000, "Advance", "Active")
-        ]
-        c.executemany("INSERT INTO agent_markup_master VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", agts)
+        # 9. Check agents
+        c.execute("SELECT COUNT(*) FROM agent_markup_master")
+        if c.fetchone()[0] == 0:
+            agts = [
+                ("AGT0001", "Royal Holidays India", "Rajesh Khanna", "New Delhi", "India", "+91 98111 22334", "rajesh@royalholidays.in", "THB", 20.0, 0.0, 500000, "Advance", "Active"),
+                ("AGT0002", "Zenith Vacations Mumbai", "Pooja Mehta", "Mumbai", "India", "+91 98222 33445", "pooja@zenithvacations.com", "INR", 18.0, 0.0, 300000, "Credit 7 Days", "Active"),
+                ("AGT0003", "Bangkok Gateway Tours", "Sompong Tan", "Bangkok", "Thailand", "+66 81 555 6677", "sompong@bkgateway.co.th", "THB", 15.0, 0.0, 100000, "Advance", "Active"),
+                ("AGT0004", "Southern Star Travel", "Venkatesh Iyer", "Chennai", "India", "+91 98444 55667", "venkat@southernstar.in", "THB", 22.0, 0.0, 200000, "Advance", "Active")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO agent_markup_master
+                (agent_id, company_name, contact_person, city, country, phone, email, default_currency, default_markup_percent, fixed_markup, credit_limit, payment_terms, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, agts)
 
-    # Check settings
-    c.execute("SELECT COUNT(*) FROM system_settings")
-    if c.fetchone()[0] == 0:
-        settings = [
-            ("COMPANY_NAME", "TriptoAsia DMC Co., Ltd."),
-            ("COMPANY_ADDRESS", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand"),
-            ("COMPANY_PHONE", "+66 2 712 9900 / +66 81 234 5678"),
-            ("COMPANY_EMAIL", "reservations@triptoasia.com"),
-            ("COMPANY_TAX_ID", "0105566012345"),
-            ("DEFAULT_CURRENCY", "THB"),
-            ("DEFAULT_MARKUP", "20.0"),
-            ("BANK_NAME", "Kasikornbank PCL (Bangkok, Thailand)"),
-            ("ACCOUNT_NAME", "TriptoAsia DMC Co., Ltd."),
-            ("ACCOUNT_NO_THB", "045-8-12345-6"),
-            ("SWIFT_CODE", "KASITHBK")
-        ]
-        c.executemany("INSERT INTO system_settings VALUES (?,?)", settings)
+        # 10. Check settings
+        c.execute("SELECT COUNT(*) FROM system_settings")
+        if c.fetchone()[0] == 0:
+            settings = [
+                ("COMPANY_NAME", "TriptoAsia DMC Co., Ltd."),
+                ("COMPANY_ADDRESS", "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand"),
+                ("COMPANY_PHONE", "+66 2 712 9900 / +66 81 234 5678"),
+                ("COMPANY_EMAIL", "reservations@triptoasia.com"),
+                ("COMPANY_TAX_ID", "0105566012345"),
+                ("DEFAULT_CURRENCY", "THB"),
+                ("DEFAULT_MARKUP", "20.0"),
+                ("BANK_NAME", "Kasikornbank PCL (Bangkok, Thailand)"),
+                ("ACCOUNT_NAME", "TriptoAsia DMC Co., Ltd."),
+                ("ACCOUNT_NO_THB", "045-8-12345-6"),
+                ("SWIFT_CODE", "KASITHBK")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO system_settings
+                (setting_key, setting_val)
+                VALUES (?, ?)
+            """, settings)
 
-    # Check office_profiles
-    c.execute("SELECT COUNT(*) FROM office_profiles")
-    if c.fetchone()[0] == 0:
-        offices = [
-            (
-                "OFF_IND_01", "India", "TriptoAsia – India Office", "TriptoAsia Holidays Private Limited", "TriptoAsia India",
-                "626, RK Empire", "Near Mavdi Circle, 150 Feet Ring Road", "Rajkot", "Gujarat", "360004", "India",
-                "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
-                "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
-                "Ahmedabad Branch: 304, Silicon Valley, Shivranjani Cross Roads, Ahmedabad, Gujarat 380015",
-                "+91 98765 43210", "+91 281 2345678", "+91 98765 43210",
-                "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com", "accounts.in@triptoasia.com",
-                "https://www.triptoasia.com", "Harshil Patel", "sales.triptoasia@gmail.com", "Director - India Operations", "Active"
-            ),
-            (
-                "OFF_THA_01", "Thailand", "TriptoAsia DMC Co., Ltd.", "TriptoAsia DMC Co., Ltd.", "TriptoAsia Thailand",
-                "88/12 Sukhumvit Soi 55", "Thonglor", "Bangkok", "Bangkok", "10110", "Thailand",
-                "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
-                "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
-                "Pattaya Branch: 245/18 Beach Road, Pattaya City, Chonburi 20150, Thailand",
-                "+66 2 712 9900", "+66 81 234 5678", "+66 81 234 5678",
-                "reservations@triptoasia.com", "reservations@triptoasia.com", "accounts@triptoasia.com",
-                "https://www.triptoasia.com", "Khun Somchai", "somchai@triptoasia.com", "Managing Director", "Active"
-            )
-        ]
-        c.executemany("INSERT INTO office_profiles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", offices)
+        # 11. Check office_profiles
+        c.execute("SELECT COUNT(*) FROM office_profiles")
+        if c.fetchone()[0] == 0:
+            offices = [
+                (
+                    "OFF_IND_01", "India", "TriptoAsia – India Office", "TriptoAsia Holidays Private Limited", "TriptoAsia India",
+                    "626, RK Empire", "Near Mavdi Circle, 150 Feet Ring Road", "Rajkot", "Gujarat", "360004", "India",
+                    "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
+                    "626, RK Empire, Near Mavdi Circle, 150 Feet Ring Road, Rajkot, Gujarat 360004, India",
+                    "Ahmedabad Branch: 304, Silicon Valley, Shivranjani Cross Roads, Ahmedabad, Gujarat 380015",
+                    "+91 98765 43210", "+91 281 2345678", "+91 98765 43210",
+                    "sales.triptoasia@gmail.com", "sales.triptoasia@gmail.com", "accounts.in@triptoasia.com",
+                    "https://www.triptoasia.com", "Harshil Patel", "sales.triptoasia@gmail.com", "Director - India Operations", "Active"
+                ),
+                (
+                    "OFF_THA_01", "Thailand", "TriptoAsia DMC Co., Ltd.", "TriptoAsia DMC Co., Ltd.", "TriptoAsia Thailand",
+                    "88/12 Sukhumvit Soi 55", "Thonglor", "Bangkok", "Bangkok", "10110", "Thailand",
+                    "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
+                    "88/12 Sukhumvit Soi 55, Thonglor, Bangkok 10110, Thailand",
+                    "Pattaya Branch: 245/18 Beach Road, Pattaya City, Chonburi 20150, Thailand",
+                    "+66 2 712 9900", "+66 81 234 5678", "+66 81 234 5678",
+                    "reservations@triptoasia.com", "reservations@triptoasia.com", "accounts@triptoasia.com",
+                    "https://www.triptoasia.com", "Khun Somchai", "somchai@triptoasia.com", "Managing Director", "Active"
+                )
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO office_profiles
+                (office_id, country, office_name, legal_entity_name, trade_name, address_line1, address_line2, city, state, pincode, country_name, registered_address, operating_address, branch_address, phone1, phone2, whatsapp, email, reservations_email, accounts_email, website, office_manager_name, office_manager_email, director_name, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, offices)
 
-    # Check bank_accounts
-    c.execute("SELECT COUNT(*) FROM bank_accounts")
-    if c.fetchone()[0] == 0:
-        banks = [
-            (
-                "BNK_THA_01", "Thailand", "Kasikornbank PCL (Bangkok, Thailand)", "TriptoAsia DMC Co., Ltd.",
-                "045-8-12345-6", "Current", "", "KASITHBK", "Thonglor Branch, Bangkok",
-                "88/12 Sukhumvit Soi 55, Bangkok 10110", "THB", "", "+66 2 712 9900",
-                "Intermediary Bank: Standard Chartered Bank New York, SWIFT: SCBLUS33", 1, "Active"
-            ),
-            (
-                "BNK_THA_02", "Thailand", "Bangkok Bank Public Company Limited", "TriptoAsia DMC Co., Ltd.",
-                "101-4-98765-4", "Current", "", "BKKTHBK", "Head Office Silom, Bangkok",
-                "333 Silom Road, Bangrak, Bangkok 10500", "USD", "", "+66 2 230 1111",
-                "USD Beneficiary Account for International Wire Transfers", 0, "Active"
-            ),
-            (
-                "BNK_IND_01", "India", "HDFC Bank Limited", "TriptoAsia Holidays Private Limited",
-                "50200012345678", "Current", "HDFC0000123", "HDFCINBB", "150 Feet Ring Road Branch, Rajkot",
-                "RK Empire Ground Floor, 150 Ft Ring Rd, Rajkot, Gujarat 360004", "INR", "triptoasia@hdfcbank",
-                "+91 281 2345678", "NEFT / RTGS / IMPS Remittances", 1, "Active"
-            ),
-            (
-                "BNK_IND_02", "India", "ICICI Bank Limited", "TriptoAsia Holidays Private Limited",
-                "018905001234", "Current", "ICIC0000189", "ICICINBB", "Mavdi Circle Branch, Rajkot",
-                "Near Mavdi Chowkdi, Rajkot, Gujarat 360004", "INR", "triptoasiapay@icici",
-                "+91 98765 43210", "Alternate Bank Account for Domestic Indian B2B Partners", 0, "Active"
-            )
-        ]
-        c.executemany("INSERT INTO bank_accounts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", banks)
+        # 12. Check bank_accounts
+        c.execute("SELECT COUNT(*) FROM bank_accounts")
+        if c.fetchone()[0] == 0:
+            banks = [
+                (
+                    "BNK_THA_01", "Thailand", "Kasikornbank PCL (Bangkok, Thailand)", "TriptoAsia DMC Co., Ltd.",
+                    "045-8-12345-6", "Current", "", "KASITHBK", "Thonglor Branch, Bangkok",
+                    "88/12 Sukhumvit Soi 55, Bangkok 10110", "THB", "", "+66 2 712 9900",
+                    "Intermediary Bank: Standard Chartered Bank New York, SWIFT: SCBLUS33", 1, "Active"
+                ),
+                (
+                    "BNK_THA_02", "Thailand", "Bangkok Bank Public Company Limited", "TriptoAsia DMC Co., Ltd.",
+                    "101-4-98765-4", "Current", "", "BKKTHBK", "Head Office Silom, Bangkok",
+                    "333 Silom Road, Bangrak, Bangkok 10500", "USD", "", "+66 2 230 1111",
+                    "USD Beneficiary Account for International Wire Transfers", 0, "Active"
+                ),
+                (
+                    "BNK_IND_01", "India", "HDFC Bank Limited", "TriptoAsia Holidays Private Limited",
+                    "50200012345678", "Current", "HDFC0000123", "HDFCINBB", "150 Feet Ring Road Branch, Rajkot",
+                    "RK Empire Ground Floor, 150 Ft Ring Rd, Rajkot, Gujarat 360004", "INR", "triptoasia@hdfcbank",
+                    "+91 281 2345678", "NEFT / RTGS / IMPS Remittances", 1, "Active"
+                ),
+                (
+                    "BNK_IND_02", "India", "ICICI Bank Limited", "TriptoAsia Holidays Private Limited",
+                    "018905001234", "Current", "ICIC0000189", "ICICINBB", "Mavdi Circle Branch, Rajkot",
+                    "Near Mavdi Chowkdi, Rajkot, Gujarat 360004", "INR", "triptoasiapay@icici",
+                    "+91 98765 43210", "Alternate Bank Account for Domestic Indian B2B Partners", 0, "Active"
+                )
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO bank_accounts
+                (bank_id, country, bank_name, account_holder, account_number, account_type, ifsc_code, swift_code, branch_name, branch_address, currency, upi_id, contact_details, international_transfer_details, is_default, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, banks)
 
-    # Check statutory_registrations
-    c.execute("SELECT COUNT(*) FROM statutory_registrations")
-    if c.fetchone()[0] == 0:
-        regs = [
-            ("REG_IND_01", "India", "PAN", "AAACT1234P", "TriptoAsia Holidays Private Limited", "Gujarat", "15-05-2018", "", "Active", "Permanent Account Number"),
-            ("REG_IND_02", "India", "GSTIN", "24AAACT1234P1Z5", "TriptoAsia Holidays Private Limited", "Gujarat", "01-07-2017", "", "Active", "Principal Place: Rajkot, Gujarat"),
-            ("REG_IND_03", "India", "CIN", "U63040GJ2018PTC102345", "TriptoAsia Holidays Private Limited", "Gujarat", "15-05-2018", "", "Active", "ROC Ahmedabad, Ministry of Corporate Affairs"),
-            ("REG_IND_04", "India", "Udyam", "UDYAM-GJ-20-0012345", "TriptoAsia Holidays Private Limited", "Gujarat", "10-08-2020", "", "Active", "MSME Travel Services Registration"),
-            ("REG_THA_01", "Thailand", "DBD Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Department of Business Development, Ministry of Commerce"),
-            ("REG_THA_02", "Thailand", "Tax Identification Number", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Revenue Department Tax ID"),
-            ("REG_THA_03", "Thailand", "TAT Tourism Licence", "11/12345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-03-2019", "28-02-2027", "Active", "Tourism Authority of Thailand Inbound Travel Licence"),
-            ("REG_THA_04", "Thailand", "VAT Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-02-2019", "", "Active", "Por.Por. 20 Value Added Tax Certificate")
-        ]
-        c.executemany("INSERT INTO statutory_registrations VALUES (?,?,?,?,?,?,?,?,?,?)", regs)
+        # 13. Check statutory_registrations
+        c.execute("SELECT COUNT(*) FROM statutory_registrations")
+        if c.fetchone()[0] == 0:
+            regs = [
+                ("REG_IND_01", "India", "PAN", "AAACT1234P", "TriptoAsia Holidays Private Limited", "Gujarat", "15-05-2018", "", "Active", "Permanent Account Number"),
+                ("REG_IND_02", "India", "GSTIN", "24AAACT1234P1Z5", "TriptoAsia Holidays Private Limited", "Gujarat", "01-07-2017", "", "Active", "Principal Place: Rajkot, Gujarat"),
+                ("REG_IND_03", "India", "CIN", "U63040GJ2018PTC102345", "TriptoAsia Holidays Private Limited", "Gujarat", "15-05-2018", "", "Active", "ROC Ahmedabad, Ministry of Corporate Affairs"),
+                ("REG_IND_04", "India", "Udyam", "UDYAM-GJ-20-0012345", "TriptoAsia Holidays Private Limited", "Gujarat", "10-08-2020", "", "Active", "MSME Travel Services Registration"),
+                ("REG_THA_01", "Thailand", "DBD Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Department of Business Development, Ministry of Commerce"),
+                ("REG_THA_02", "Thailand", "Tax Identification Number", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "12-01-2019", "", "Active", "Revenue Department Tax ID"),
+                ("REG_THA_03", "Thailand", "TAT Tourism Licence", "11/12345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-03-2019", "28-02-2027", "Active", "Tourism Authority of Thailand Inbound Travel Licence"),
+                ("REG_THA_04", "Thailand", "VAT Registration", "0105566012345", "TriptoAsia DMC Co., Ltd.", "Bangkok", "01-02-2019", "", "Active", "Por.Por. 20 Value Added Tax Certificate")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO statutory_registrations
+                (reg_id, country, reg_type, reg_number, trade_name, state, reg_date, expiry_date, status, remarks)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, regs)
 
-    # Check lead_passenger_master
-    c.execute("SELECT COUNT(*) FROM lead_passenger_master")
-    if c.fetchone()[0] == 0:
-        passengers = [
-            ("PAX0001", "Mr. Rajesh Sharma", "+91 98111 22334", "+91 98111 22334", "rajesh.sharma@gmail.com", "Indian", "India", "New Delhi", "Z1234567", "VIP Family Holiday Lead", "Active", "2026-01-10 10:00:00"),
-            ("PAX0002", "Mr. Amit Patel", "+91 98222 33445", "+91 98222 33445", "amit.patel@gujaratcorp.com", "Indian", "India", "Ahmedabad", "A9876543", "Corporate Leisure Group Lead", "Active", "2026-01-15 11:30:00"),
-            ("PAX0003", "Mrs. Sneha Gupta", "+91 98444 55667", "+91 98444 55667", "sneha.gupta@outlook.com", "Indian", "India", "Mumbai", "M5678901", "Luxury Honeymoon Couple", "Active", "2026-01-20 14:00:00")
-        ]
-        c.executemany("INSERT INTO lead_passenger_master VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", passengers)
-    
-    conn.commit()
+        # 14. Check lead_passenger_master
+        c.execute("SELECT COUNT(*) FROM lead_passenger_master")
+        if c.fetchone()[0] == 0:
+            passengers = [
+                ("PAX0001", "Mr. Rajesh Sharma", "+91 98111 22334", "+91 98111 22334", "rajesh.sharma@gmail.com", "Indian", "India", "New Delhi", "Z1234567", "VIP Family Holiday Lead", "Active", "2026-01-10 10:00:00"),
+                ("PAX0002", "Mr. Amit Patel", "+91 98222 33445", "+91 98222 33445", "amit.patel@gujaratcorp.com", "Indian", "India", "Ahmedabad", "A9876543", "Corporate Leisure Group Lead", "Active", "2026-01-15 11:30:00"),
+                ("PAX0003", "Mrs. Sneha Gupta", "+91 98444 55667", "+91 98444 55667", "sneha.gupta@outlook.com", "Indian", "India", "Mumbai", "M5678901", "Luxury Honeymoon Couple", "Active", "2026-01-20 14:00:00")
+            ]
+            c.executemany("""
+                INSERT OR IGNORE INTO lead_passenger_master
+                (passenger_id, passenger_name, mobile_number, whatsapp_number, email, nationality, country, city, passport_number, remarks, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, passengers)
+        
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"Error seeding initial data: {str(e)}")
+        raise e
 
 # --- QUOTATION DATA METHODS ---
 
