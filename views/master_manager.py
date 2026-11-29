@@ -238,6 +238,53 @@ def get_next_id(table_name, pk_col, prefix):
                 max_num = n
     return f"{prefix}{max_num + 1:04d}"
 
+@st.dialog("✏️ Edit Master Record")
+def dialog_quick_edit_record(cur_meta, record):
+    table_name = cur_meta["table"]
+    pk_col = cur_meta["pk_col"]
+    pk_val = str(record.get(pk_col, ""))
+    st.write(f"Editing **{cur_meta['name']}** &bull; ID: `{pk_val}`")
+    
+    edit_data = {}
+    f_cols = st.columns(2)
+    for idx, f in enumerate(cur_meta["fields"]):
+        col_target = f_cols[idx % 2]
+        with col_target:
+            f_key = f["key"]
+            f_label = f["label"]
+            f_type = f["type"]
+            cur_val = record.get(f_key, "")
+            
+            if f_type == "id":
+                st.text_input(f"{f_label} (Primary Key)", value=str(cur_val), disabled=True, key=f"d_edit_ro_{f_key}")
+                edit_data[f_key] = cur_val
+            elif f_type == "text":
+                edit_data[f_key] = st.text_input(f_label, value=str(cur_val) if cur_val is not None else "", key=f"d_edit_{f_key}")
+            elif f_type == "textarea":
+                edit_data[f_key] = st.text_area(f_label, value=str(cur_val) if cur_val is not None else "", key=f"d_edit_{f_key}")
+            elif f_type == "number":
+                num_v = float(cur_val) if cur_val not in (None, "") else 0.0
+                edit_data[f_key] = st.number_input(f_label, value=num_v, key=f"d_edit_{f_key}")
+            elif f_type == "select":
+                opts = list(f.get("options", []))
+                s_idx = opts.index(cur_val) if cur_val in opts else 0
+                edit_data[f_key] = st.selectbox(f_label, opts, index=s_idx, key=f"d_edit_{f_key}")
+                
+    st.markdown("---")
+    if st.button("💾 Save Changes", type="primary", use_container_width=True, key="btn_save_dialog_master"):
+        if "vehicle_name" in edit_data:
+            sel_v = edit_data.get("vehicle_name", "")
+            if sel_v and sel_v != "-- None / Tour Ticket Only --":
+                veh_list = database.get_master_data("vehicle_master")
+                matched_v = next((v for v in veh_list if v.get("vehicle_name") == sel_v), None)
+                if matched_v:
+                    edit_data["vehicle_id"] = matched_v["vehicle_id"]
+                    if table_name == "transfer_rate_master":
+                        edit_data["vehicle_capacity"] = matched_v.get("seating_capacity", 10)
+        database.update_master_record(table_name, pk_col, pk_val, edit_data)
+        st.success(f"Record {pk_val} updated successfully!")
+        st.rerun()
+
 def render_master_manager():
     st.markdown("""
         <div style="background: linear-gradient(135deg, #0b3c5d 0%, #1e293b 100%); padding: 16px 20px; border-radius: 8px; color: white; margin-bottom: 16px;">
@@ -340,7 +387,39 @@ def render_master_manager():
             else:
                 filtered_df = df
                 
-            st.dataframe(filtered_df, use_container_width=True, height=400)
+            st.caption("💡 *Click any row in the table below to select, edit, or delete it.*")
+            selection = st.dataframe(
+                filtered_df,
+                use_container_width=True,
+                height=380,
+                on_select="rerun",
+                selection_mode="single-row",
+                key=f"df_master_{cur_meta['name']}"
+            )
+            
+            clicked_rows = []
+            if hasattr(selection, "selection") and hasattr(selection.selection, "rows"):
+                clicked_rows = selection.selection.rows
+            elif isinstance(selection, dict) and "selection" in selection and "rows" in selection["selection"]:
+                clicked_rows = selection["selection"]["rows"]
+                
+            if clicked_rows and 0 <= clicked_rows[0] < len(filtered_df):
+                sel_row = filtered_df.iloc[clicked_rows[0]].to_dict()
+                sel_pk = sel_row.get(pk_col)
+                st.markdown(f"""
+                    <div style="background: #e0f2fe; border: 1px solid #7dd3fc; border-radius: 8px; padding: 10px 16px; margin: 10px 0;">
+                        <span style="color:#0369a1; font-weight:700;">Selected Record:</span> <code>{sel_pk}</code> &bull; <i>{sel_row.get(label_col, '')}</i>
+                    </div>
+                """, unsafe_allow_html=True)
+                act_c1, act_c2 = st.columns([1, 1])
+                with act_c1:
+                    if st.button(f"✏️ Quick Edit '{sel_pk}'", key=f"btn_edit_row_{sel_pk}", type="primary", use_container_width=True):
+                        dialog_quick_edit_record(cur_meta, sel_row)
+                with act_c2:
+                    if st.button(f"🗑️ Delete Record '{sel_pk}'", key=f"btn_del_row_{sel_pk}", use_container_width=True):
+                        database.delete_master_record(table_name, pk_col, sel_pk)
+                        st.success(f"Record {sel_pk} deleted.")
+                        st.rerun()
         else:
             st.info(f"No records currently exist in {cur_meta['name']}. Use the '➕ Add New Record' tab to create one!")
 

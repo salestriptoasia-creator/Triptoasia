@@ -9,7 +9,15 @@ import sqlite3
 import json
 import os
 import time
-from datetime import datetime
+import hashlib
+import secrets
+from datetime import datetime, date
+
+def json_serial(obj):
+    """JSON serializer for objects not serializable by default json code (date, datetime, etc.)"""
+    if isinstance(obj, (datetime, date)):
+        return obj.strftime("%Y-%m-%d") if isinstance(obj, date) and not isinstance(obj, datetime) else obj.isoformat()
+    return str(obj)
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "triptoasia.db")
 
@@ -377,9 +385,25 @@ def init_db():
         error_message TEXT
     )
     ''')
+
+    # USERS TABLE (Module 2 - RBAC & Authentication)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT PRIMARY KEY,
+        employee_name TEXT NOT NULL,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        role TEXT NOT NULL,
+        status TEXT DEFAULT 'Active',
+        created_at TEXT,
+        last_login TEXT
+    )
+    ''')
     
     conn.commit()
     seed_initial_data(conn)
+    seed_initial_users(conn)
     conn.close()
 
 def seed_initial_data(conn):
@@ -663,6 +687,151 @@ def seed_initial_data(conn):
         print(f"Error seeding initial data: {str(e)}")
         raise e
 
+def hash_password(password, salt=None):
+    """Secure SHA-256 salted password hashing."""
+    if not salt:
+        salt = secrets.token_hex(16)
+    hashed = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+    return hashed, salt
+
+def verify_password(password, salt, hashed):
+    """Verify password against salt and hash."""
+    check = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+    return check == hashed
+
+def seed_initial_users(conn):
+    """Seed initial default users if table is empty."""
+    try:
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM users")
+        if c.fetchone()[0] == 0:
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            initial_users = [
+                ("USR0001", "Director / Administrator", "admin", "Admin@2026!", "Super Admin"),
+                ("USR0002", "Rajesh Sharma", "sales", "Sales@2026!", "Sales Executive"),
+                ("USR0003", "Pooja Patel", "accounts", "Accounts@2026!", "Accounts"),
+                ("USR0004", "Operations Desk", "reservation", "Reserv@2026!", "Reservation Staff"),
+            ]
+            for uid, name, uname, pwd, role in initial_users:
+                h, s = hash_password(pwd)
+                c.execute("""
+                    INSERT OR IGNORE INTO users
+                    (user_id, employee_name, username, password_hash, salt, role, status, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'Active', ?)
+                """, (uid, name, uname, h, s, role, now_str))
+            conn.commit()
+    except Exception as e:
+        print(f"Error seeding initial users: {e}")
+
+def authenticate_user(username, password):
+    """Authenticates a user. Returns user dictionary if valid and active, else None."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM users WHERE username = ? AND status = 'Active'", (username.strip(),))
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return None
+    user_dict = dict(row)
+    if verify_password(password, user_dict["salt"], user_dict["password_hash"]):
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        c.execute("UPDATE users SET last_login = ? WHERE user_id = ?", (now_str, user_dict["user_id"]))
+        conn.commit()
+        conn.close()
+        user_dict.pop("password_hash", None)
+        user_dict.pop("salt", None)
+        user_dict["last_login"] = now_str
+        return user_dict
+    conn.close()
+    return None
+
+def get_users():
+    """Retrieve all users without password hashes."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT user_id, employee_name, username, role, status, created_at, last_login FROM users ORDER BY role ASC, employee_name ASC")
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
+def get_user_by_id(user_id):
+    """Retrieve single user details."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT user_id, employee_name, username, role, status, created_at, last_login FROM users WHERE user_id = ?", (user_id,))
+    row = c.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def create_user(employee_name, username, password, role="Sales Executive", status="Active"):
+    """Create a new user account."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT COUNT(*) FROM users WHERE username = ?", (username.strip(),))
+    if c.fetchone()[0] > 0:
+        conn.close()
+        return False, "Username already exists."
+    
+    c.execute("SELECT MAX(CAST(SUBSTR(user_id, 4) AS INTEGER)) FROM users")
+    max_id = c.fetchone()[0] or 0
+    new_uid = f"USR{max_id + 1:04d}"
+    h, s = hash_password(password)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    c.execute("""
+        INSERT INTO users (user_id, employee_name, username, password_hash, salt, role, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (new_uid, employee_name.strip(), username.strip(), h, s, role, status, now_str))
+    conn.commit()
+    conn.close()
+    return True, new_uid
+
+def update_user(user_id, employee_name=None, role=None, status=None, new_password=None):
+    """Update user details and optionally reset password."""
+    conn = get_connection()
+    c = conn.cursor()
+    updates = []
+    params = []
+    if employee_name is not None:
+        updates.append("employee_name = ?")
+        params.append(employee_name.strip())
+    if role is not None:
+        updates.append("role = ?")
+        params.append(role)
+    if status is not None:
+        updates.append("status = ?")
+        params.append(status)
+    if new_password:
+        h, s = hash_password(new_password)
+        updates.append("password_hash = ?")
+        params.append(h)
+        updates.append("salt = ?")
+        params.append(s)
+    if not updates:
+        conn.close()
+        return True
+    params.append(user_id)
+    sql = f"UPDATE users SET {', '.join(updates)} WHERE user_id = ?"
+    c.execute(sql, params)
+    conn.commit()
+    conn.close()
+    return True
+
+def delete_user(user_id):
+    """Delete a user account (cannot delete the last Super Admin)."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT role FROM users WHERE user_id = ?", (user_id,))
+    row = c.fetchone()
+    if row and row["role"] == "Super Admin":
+        c.execute("SELECT COUNT(*) FROM users WHERE role = 'Super Admin' AND status = 'Active'")
+        if c.fetchone()[0] <= 1:
+            conn.close()
+            return False, "Cannot delete the sole active Super Admin."
+    c.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True, "User deleted successfully."
+
 # --- QUOTATION DATA METHODS ---
 
 def generate_quotation_id(conn):
@@ -734,7 +903,7 @@ def save_quotation(quote_payload, calc_result, status="Draft", custom_quote_id=N
         calc_result.get("cost_per_pax", 0.0),
         calc_result.get("selling_per_pax", 0.0),
         status,
-        json.dumps({ "payload": quote_payload, "totals": calc_result }),
+        json.dumps({ "payload": quote_payload, "totals": calc_result }, default=json_serial),
         now_str,
         0,
         parent_quote_id,
@@ -800,7 +969,7 @@ def update_existing_quotation(quote_id, quote_payload, calc_result, status=None,
         calc_result.get("final_selling_price", 0.0),
         calc_result.get("cost_per_pax", 0.0),
         calc_result.get("selling_per_pax", 0.0),
-        json.dumps({ "payload": quote_payload, "totals": calc_result }),
+        json.dumps({ "payload": quote_payload, "totals": calc_result }, default=json_serial),
         now_str,
         modified_by
     ]
@@ -1065,9 +1234,13 @@ def save_bank_account(account_dict):
         cntry_code = account_dict.get("country", "IND")[:3].upper()
         account_dict["bank_id"] = f"BNK_{cntry_code}_{int(time.time())}"
     
-    # If set as default, remove default from other accounts of the same country
+    # If set as default, remove default from other accounts of the same country and currency
     if account_dict.get("is_default"):
-        c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ?", (account_dict.get("country"),))
+        cur = account_dict.get("currency")
+        if cur:
+            c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ? AND currency = ?", (account_dict.get("country"), cur))
+        else:
+            c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ?", (account_dict.get("country"),))
         
     cols = list(account_dict.keys())
     placeholders = ["?"] * len(cols)
@@ -1077,11 +1250,19 @@ def save_bank_account(account_dict):
     conn.close()
     return account_dict["bank_id"]
 
-def set_default_bank_account(bank_id, country):
-    """Sets a bank account as default for its country."""
+def set_default_bank_account(bank_id, country, currency=None):
+    """Sets a bank account as default for its country and currency."""
     conn = get_connection()
     c = conn.cursor()
-    c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ?", (country,))
+    if not currency:
+        c.execute("SELECT currency FROM bank_accounts WHERE bank_id = ?", (bank_id,))
+        row = c.fetchone()
+        currency = row[0] if row else None
+        
+    if currency:
+        c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ? AND currency = ?", (country, currency))
+    else:
+        c.execute("UPDATE bank_accounts SET is_default = 0 WHERE country = ?", (country,))
     c.execute("UPDATE bank_accounts SET is_default = 1 WHERE bank_id = ?", (bank_id,))
     conn.commit()
     conn.close()
@@ -1193,7 +1374,7 @@ def save_sync_history(sync_data):
         sync_data.get("sync_status", "Success"),
         sync_data.get("user", "Super Admin"),
         sync_data.get("commit_url", ""),
-        json.dumps(sync_data.get("details", {})),
+        json.dumps(sync_data.get("details", {}), default=json_serial),
         sync_data.get("error_message", "")
     ))
     conn.commit()

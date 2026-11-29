@@ -114,9 +114,9 @@ def calculate_sightseeing_cost(rate_basis, adult_qty, child_qty, infant_qty,
     if is_per_veh:
         total_cost = transport_cost
         effective_basis = "Per Vehicle"
-    elif is_combined:
+    elif is_combined or v_r > 0:
         total_cost = ticket_cost + transport_cost
-        effective_basis = "Combined (Tickets + Vehicle)"
+        effective_basis = "Combined (Tickets + Vehicle)" if ticket_cost > 0 else "Per Vehicle"
     else:
         total_cost = ticket_cost
         effective_basis = "Per Person"
@@ -648,12 +648,15 @@ def generate_day_wise_itinerary(destination, start_date, return_date, hotels=Non
     return itinerary_days
 
 def suggest_itinerary_services(destination, start_date, return_date, adults, children=0, infants=0,
-                               hotels_catalog=None, transfers_catalog=None, sightseeing_catalog=None):
+                               hotels_catalog=None, transfers_catalog=None, sightseeing_catalog=None,
+                               destinations_list=None):
     """
     Generates a complete, day-wise auto-allocated itinerary.
-    Day 1: Arrival & Hotel Check-in
-    Day 2..Day N-1: Tours & Activities
-    Day N: Hotel Check-out & Airport Departure
+    Supports both single-destination and Multi-City Tour packages:
+    Day 1: Arrival & First City Check-in
+    Inter-city travel days: Check-out, Inter-city transfer, Next City Check-in
+    Sightseeing days: Matched to each city's attractions
+    Final day: Check-out & Airport Departure
     """
     from datetime import timedelta
     
@@ -669,92 +672,227 @@ def suggest_itinerary_services(destination, start_date, return_date, adults, chi
     transfers_cat = transfers_catalog or []
     sightseeing_cat = sightseeing_catalog or []
     
-    # 1. Select matching hotel
-    dest_lower = (destination or "").lower()
-    matched_hotel = next((h for h in hotels_cat if any(word in h.get("destination", "").lower() for word in dest_lower.split())), hotels_cat[0] if hotels_cat else None)
-    
     auto_hotels = []
-    if matched_hotel:
-        auto_hotels.append({
-            "hotel_name": f"{matched_hotel['hotel_name']} ({matched_hotel.get('room_type', 'Deluxe')})",
-            "destination": matched_hotel.get("destination", destination),
-            "check_in": s_date,
-            "check_out": e_date,
-            "rooms": room_alloc["required_rooms"],
-            "nights": nights or 1,
-            "rate": float(matched_hotel.get("room_rate", 2400.0)),
-            "currency": matched_hotel.get("currency", "THB"),
-            "room_type": matched_hotel.get("room_type", "Deluxe"),
-            "meal_plan": matched_hotel.get("meal_plan", "Breakfast"),
-            "is_auto": True
-        })
-        
-    # 2. Select matching transfers (Arrival Day 1, Departure Day N)
     auto_transfers = []
-    # Arrival transfer
-    arr_trf = next((t for t in transfers_cat if "airport" in t.get("pickup_location", "").lower()), transfers_cat[0] if transfers_cat else None)
-    if arr_trf:
-        auto_transfers.append({
-            "date": s_date,
-            "route": f"{arr_trf.get('pickup_location', 'Airport')} to {arr_trf.get('drop_location', 'Hotel')}",
-            "service_type": arr_trf.get("transfer_type", "Private"),
-            "vehicle_type": veh_alloc["vehicle_name"],
-            "vehicle_capacity": veh_alloc["capacity"],
-            "pax": total_pax,
-            "vehicles_required": veh_alloc["required_vehicles"],
-            "rate": float(arr_trf.get("rate_per_vehicle", veh_alloc["est_rate"])),
-            "currency": arr_trf.get("currency", "THB"),
-            "is_auto": True
-        })
-        
-    # Departure transfer on last day
-    dep_trf = next((t for t in transfers_cat if "airport" in t.get("drop_location", "").lower()), arr_trf)
-    if dep_trf:
-        auto_transfers.append({
-            "date": e_date,
-            "route": f"{dep_trf.get('drop_location', 'Hotel')} to {dep_trf.get('pickup_location', 'Airport')}",
-            "service_type": dep_trf.get("transfer_type", "Private"),
-            "vehicle_type": veh_alloc["vehicle_name"],
-            "vehicle_capacity": veh_alloc["capacity"],
-            "pax": total_pax,
-            "vehicles_required": veh_alloc["required_vehicles"],
-            "rate": float(dep_trf.get("rate_per_vehicle", veh_alloc["est_rate"])),
-            "currency": dep_trf.get("currency", "THB"),
-            "is_auto": True
-        })
-        
-    # 3. Select matching sightseeing for middle days (Day 2..Day N-1)
     auto_sightseeing = []
-    dest_tours = [s for s in sightseeing_cat if any(word in s.get("destination", "").lower() for word in dest_lower.split())]
-    if not dest_tours:
-        dest_tours = sightseeing_cat
-        
-    tour_idx = 0
-    for day_num in range(2, days):
-        tour_date = s_date + timedelta(days=day_num - 1)
-        if tour_idx < len(dest_tours):
-            t_item = dest_tours[tour_idx]
-            basis = t_item.get("rate_basis", "Per Person")
-            is_veh = "VEHICLE" in basis.upper()
+
+    # MULTI-CITY ALLOCATION LOGIC
+    if destinations_list and len(destinations_list) > 1:
+        # 1. Multi-City Hotels
+        for d in destinations_list:
+            city_name = d.get("destination", "Bangkok")
+            city_cin = d.get("check_in", s_date)
+            city_cout = d.get("check_out", e_date)
+            city_nts = d.get("nights", max(1, (city_cout - city_cin).days))
             
-            auto_sightseeing.append({
-                "date": tour_date,
-                "attraction_name": t_item.get("attraction_name", "City Tour"),
-                "category": t_item.get("ticket_category", "Standard"),
-                "rate_basis": basis,
-                "adult_qty": 0 if is_veh else adults,
-                "child_qty": 0 if is_veh else children,
-                "infant_qty": 0 if is_veh else infants,
-                "adult_rate": float(t_item.get("adult_rate", 800.0)),
-                "child_rate": float(t_item.get("child_rate", 400.0)),
-                "infant_rate": float(t_item.get("infant_rate", 0.0)),
-                "vehicle_rate": float(t_item.get("vehicle_rate", 2500.0)),
-                "vehicle_capacity": veh_alloc["capacity"],
-                "vehicles_required": veh_alloc["required_vehicles"] if is_veh else 0,
-                "currency": t_item.get("currency", "THB"),
+            # Find matching hotel for this city
+            matched_h = next((h for h in hotels_cat if city_name.lower() in h.get("destination", "").lower()), None)
+            if not matched_h:
+                matched_h = hotels_cat[0] if hotels_cat else {
+                    "hotel_name": f"{city_name} Central Hotel",
+                    "destination": city_name,
+                    "room_type": "Deluxe",
+                    "room_rate": 2500.0,
+                    "currency": "THB",
+                    "meal_plan": "Breakfast"
+                }
+            auto_hotels.append({
+                "hotel_name": f"{matched_h['hotel_name']} ({matched_h.get('room_type', 'Deluxe')})",
+                "destination": matched_h.get("destination", city_name),
+                "check_in": city_cin,
+                "check_out": city_cout,
+                "rooms": room_alloc["required_rooms"],
+                "nights": city_nts,
+                "rate": float(matched_h.get("room_rate", 2400.0)),
+                "currency": matched_h.get("currency", "THB"),
+                "room_type": matched_h.get("room_type", "Deluxe"),
+                "meal_plan": matched_h.get("meal_plan", "Breakfast"),
                 "is_auto": True
             })
-            tour_idx += 1
+
+        # 2. Multi-City Ground Transfers
+        # Arrival Transfer: Airport -> First City Hotel
+        first_city = destinations_list[0].get("destination", "Bangkok")
+        arr_trf = next((t for t in transfers_cat if "airport" in t.get("pickup_location", "").lower() and first_city.lower() in t.get("drop_location", "").lower()), None)
+        if not arr_trf:
+            arr_trf = next((t for t in transfers_cat if "airport" in t.get("pickup_location", "").lower()), transfers_cat[0] if transfers_cat else None)
+            
+        auto_transfers.append({
+            "date": s_date,
+            "route": f"BKK Airport to {first_city} Hotel",
+            "service_type": "Private",
+            "vehicle_category": veh_alloc["category"],
+            "vehicle_type": veh_alloc["vehicle_name"],
+            "vehicle_capacity": veh_alloc["capacity"],
+            "pax": total_pax,
+            "vehicles_required": veh_alloc["required_vehicles"],
+            "rate": float(arr_trf.get("rate_per_vehicle", 3000.0)) if arr_trf else 3000.0,
+            "currency": "THB",
+            "is_auto": True
+        })
+
+        # Inter-city Transfers between consecutive cities
+        for idx in range(len(destinations_list) - 1):
+            c_from = destinations_list[idx].get("destination", "Bangkok")
+            c_to = destinations_list[idx + 1].get("destination", "Pattaya")
+            trf_date = destinations_list[idx].get("check_out", s_date + timedelta(days=2))
+            
+            # Lookup transfer rate in catalog
+            inter_trf = next((t for t in transfers_cat if c_from.lower() in t.get("pickup_location", "").lower() and c_to.lower() in t.get("drop_location", "").lower()), None)
+            rate_val = float(inter_trf.get("rate_per_vehicle", 2500.0)) if inter_trf else 2500.0
+            
+            auto_transfers.append({
+                "date": trf_date,
+                "route": f"{c_from} Hotel to {c_to} Hotel",
+                "service_type": "Private",
+                "vehicle_category": veh_alloc["category"],
+                "vehicle_type": veh_alloc["vehicle_name"],
+                "vehicle_capacity": veh_alloc["capacity"],
+                "pax": total_pax,
+                "vehicles_required": veh_alloc["required_vehicles"],
+                "rate": rate_val,
+                "currency": "THB",
+                "is_auto": True
+            })
+
+        # Departure Transfer: Last City Hotel -> Airport
+        last_city = destinations_list[-1].get("destination", "Bangkok")
+        dep_trf = next((t for t in transfers_cat if last_city.lower() in t.get("pickup_location", "").lower() and "airport" in t.get("drop_location", "").lower()), None)
+        auto_transfers.append({
+            "date": e_date,
+            "route": f"{last_city} Hotel to BKK Airport",
+            "service_type": "Private",
+            "vehicle_category": veh_alloc["category"],
+            "vehicle_type": veh_alloc["vehicle_name"],
+            "vehicle_capacity": veh_alloc["capacity"],
+            "pax": total_pax,
+            "vehicles_required": veh_alloc["required_vehicles"],
+            "rate": float(dep_trf.get("rate_per_vehicle", 3000.0)) if dep_trf else 3000.0,
+            "currency": "THB",
+            "is_auto": True
+        })
+
+        # 3. Sightseeing matched by city stay dates
+        for day_num in range(2, days):
+            tour_date = s_date + timedelta(days=day_num - 1)
+            # Find active city for this date
+            active_city = next((d.get("destination") for d in destinations_list if d.get("check_in") <= tour_date < d.get("check_out")), destinations_list[0].get("destination"))
+            
+            city_tours = [s for s in sightseeing_cat if active_city.lower() in s.get("destination", "").lower()]
+            if not city_tours:
+                city_tours = sightseeing_cat
+                
+            if city_tours:
+                # Pick tour rotating by day_num
+                t_item = city_tours[(day_num - 2) % len(city_tours)]
+                basis = t_item.get("rate_basis", "Per Person")
+                is_veh = "VEHICLE" in basis.upper()
+                auto_sightseeing.append({
+                    "date": tour_date,
+                    "attraction_name": t_item.get("attraction_name", "City Excursion"),
+                    "destination": active_city,
+                    "category": t_item.get("ticket_category", "Standard"),
+                    "rate_basis": basis,
+                    "adult_qty": 0 if is_veh else adults,
+                    "child_qty": 0 if is_veh else children,
+                    "infant_qty": 0 if is_veh else infants,
+                    "adult_rate": float(t_item.get("adult_rate", 800.0)),
+                    "child_rate": float(t_item.get("child_rate", 400.0)),
+                    "infant_rate": float(t_item.get("infant_rate", 0.0)),
+                    "vehicle_rate": float(t_item.get("vehicle_rate", 2500.0)),
+                    "vehicle_category": veh_alloc["category"],
+                    "vehicle_type": veh_alloc["vehicle_name"],
+                    "vehicle_capacity": veh_alloc["capacity"],
+                    "vehicles_required": veh_alloc["required_vehicles"] if is_veh else 0,
+                    "currency": t_item.get("currency", "THB"),
+                    "is_auto": True
+                })
+
+    else:
+        # SINGLE CITY ALLOCATION
+        dest_lower = (destination or "").lower()
+        matched_hotel = next((h for h in hotels_cat if any(word in h.get("destination", "").lower() for word in dest_lower.split())), hotels_cat[0] if hotels_cat else None)
+        
+        if matched_hotel:
+            auto_hotels.append({
+                "hotel_name": f"{matched_hotel['hotel_name']} ({matched_hotel.get('room_type', 'Deluxe')})",
+                "destination": matched_hotel.get("destination", destination),
+                "check_in": s_date,
+                "check_out": e_date,
+                "rooms": room_alloc["required_rooms"],
+                "nights": nights or 1,
+                "rate": float(matched_hotel.get("room_rate", 2400.0)),
+                "currency": matched_hotel.get("currency", "THB"),
+                "room_type": matched_hotel.get("room_type", "Deluxe"),
+                "meal_plan": matched_hotel.get("meal_plan", "Breakfast"),
+                "is_auto": True
+            })
+            
+        arr_trf = next((t for t in transfers_cat if "airport" in t.get("pickup_location", "").lower()), transfers_cat[0] if transfers_cat else None)
+        if arr_trf:
+            auto_transfers.append({
+                "date": s_date,
+                "route": f"{arr_trf.get('pickup_location', 'Airport')} to {arr_trf.get('drop_location', 'Hotel')}",
+                "service_type": arr_trf.get("transfer_type", "Private"),
+                "vehicle_category": veh_alloc["category"],
+                "vehicle_type": veh_alloc["vehicle_name"],
+                "vehicle_capacity": veh_alloc["capacity"],
+                "pax": total_pax,
+                "vehicles_required": veh_alloc["required_vehicles"],
+                "rate": float(arr_trf.get("rate_per_vehicle", veh_alloc["est_rate"])),
+                "currency": arr_trf.get("currency", "THB"),
+                "is_auto": True
+            })
+            
+        dep_trf = next((t for t in transfers_cat if "airport" in t.get("drop_location", "").lower()), arr_trf)
+        if dep_trf:
+            auto_transfers.append({
+                "date": e_date,
+                "route": f"{dep_trf.get('drop_location', 'Hotel')} to {dep_trf.get('pickup_location', 'Airport')}",
+                "service_type": dep_trf.get("transfer_type", "Private"),
+                "vehicle_category": veh_alloc["category"],
+                "vehicle_type": veh_alloc["vehicle_name"],
+                "vehicle_capacity": veh_alloc["capacity"],
+                "pax": total_pax,
+                "vehicles_required": veh_alloc["required_vehicles"],
+                "rate": float(dep_trf.get("rate_per_vehicle", veh_alloc["est_rate"])),
+                "currency": dep_trf.get("currency", "THB"),
+                "is_auto": True
+            })
+            
+        dest_tours = [s for s in sightseeing_cat if any(word in s.get("destination", "").lower() for word in dest_lower.split())]
+        if not dest_tours:
+            dest_tours = sightseeing_cat
+            
+        tour_idx = 0
+        for day_num in range(2, days):
+            tour_date = s_date + timedelta(days=day_num - 1)
+            if tour_idx < len(dest_tours):
+                t_item = dest_tours[tour_idx]
+                basis = t_item.get("rate_basis", "Per Person")
+                is_veh = "VEHICLE" in basis.upper()
+                
+                auto_sightseeing.append({
+                    "date": tour_date,
+                    "attraction_name": t_item.get("attraction_name", "City Tour"),
+                    "destination": destination,
+                    "category": t_item.get("ticket_category", "Standard"),
+                    "rate_basis": basis,
+                    "adult_qty": 0 if is_veh else adults,
+                    "child_qty": 0 if is_veh else children,
+                    "infant_qty": 0 if is_veh else infants,
+                    "adult_rate": float(t_item.get("adult_rate", 800.0)),
+                    "child_rate": float(t_item.get("child_rate", 400.0)),
+                    "infant_rate": float(t_item.get("infant_rate", 0.0)),
+                    "vehicle_rate": float(t_item.get("vehicle_rate", 2500.0)),
+                    "vehicle_category": veh_alloc["category"],
+                    "vehicle_type": veh_alloc["vehicle_name"],
+                    "vehicle_capacity": veh_alloc["capacity"],
+                    "vehicles_required": veh_alloc["required_vehicles"] if is_veh else 0,
+                    "currency": t_item.get("currency", "THB"),
+                    "is_auto": True
+                })
+                tour_idx += 1
             
     # 4. Generate Day-Wise Itinerary Plan
     day_wise_plan = []

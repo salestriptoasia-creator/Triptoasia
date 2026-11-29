@@ -9,16 +9,105 @@ import streamlit as st
 import os
 import database
 
+def mask_account(acc_no):
+    if not acc_no:
+        return ""
+    s = str(acc_no).strip()
+    if len(s) <= 4:
+        return s
+    return "•••• •••• " + s[-4:]
+
+@st.dialog("✏️ Edit Bank Account")
+def edit_bank_dialog(b):
+    st.write(f"Editing Account: **{b.get('bank_name')}** ({b.get('country')})")
+    col1, col2 = st.columns(2)
+    with col1:
+        e_bname = st.text_input("Bank Name", value=b.get("bank_name", ""), key="eb_bname")
+        e_holder = st.text_input("Account Holder Name", value=b.get("account_holder", ""), key="eb_holder")
+        e_no = st.text_input("Account Number", value=b.get("account_number", ""), key="eb_no")
+        e_type = st.text_input("Account Type", value=b.get("account_type", "Current"), key="eb_type")
+        cur_list = ["THB", "INR", "USD", "EUR", "SGD"]
+        cur_val = b.get("currency", "THB")
+        cur_idx = cur_list.index(cur_val) if cur_val in cur_list else 0
+        e_cur = st.selectbox("Currency", cur_list, index=cur_idx, key="eb_cur")
+    with col2:
+        e_ifsc = st.text_input("IFSC / Branch Code", value=b.get("ifsc_code", ""), key="eb_ifsc")
+        e_swift = st.text_input("SWIFT / BIC Code", value=b.get("swift_code", ""), key="eb_swift")
+        e_branch = st.text_input("Branch Name", value=b.get("branch_name", ""), key="eb_branch")
+        upi_val = b.get("upi_id") or b.get("international_transfer_details", "")
+        e_upi = st.text_input("UPI / PayID / Wire Details", value=upi_val, key="eb_upi")
+        st_opts = ["Active", "Inactive"]
+        st_idx = 0 if b.get("status") == "Active" else 1
+        e_status = st.selectbox("Status", st_opts, index=st_idx, key="eb_status")
+        e_def = st.checkbox("Default Account for this Currency", value=bool(b.get("is_default")), key="eb_def")
+
+    if st.button("💾 Save Account Changes", type="primary", use_container_width=True, key="eb_save"):
+        b_upd = {
+            "bank_id": b["bank_id"],
+            "country": b["country"],
+            "bank_name": e_bname,
+            "account_holder": e_holder,
+            "account_number": e_no,
+            "account_type": e_type,
+            "ifsc_code": e_ifsc,
+            "swift_code": e_swift,
+            "branch_name": e_branch,
+            "currency": e_cur,
+            "status": e_status,
+            "is_default": 1 if e_def else 0
+        }
+        if b["country"] == "India":
+            b_upd["upi_id"] = e_upi
+        else:
+            b_upd["international_transfer_details"] = e_upi
+        database.save_bank_account(b_upd)
+        st.success("Bank account updated successfully!")
+        st.rerun()
+
+@st.dialog("👁️ Account Coordinates")
+def view_bank_dialog(b):
+    st.markdown(f"### 🏦 {b.get('bank_name')}")
+    st.markdown(f"""
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; font-size: 13px; line-height: 1.8;">
+            <b>Country:</b> {b.get('country')}<br>
+            <b>Account Holder:</b> {b.get('account_holder')}<br>
+            <b>Account Number:</b> <code>{b.get('account_number')}</code><br>
+            <b>Account Type:</b> {b.get('account_type', 'Current')}<br>
+            <b>Currency:</b> <b>{b.get('currency')}</b><br>
+            <b>Branch Name:</b> {b.get('branch_name')}<br>
+            <b>IFSC Code:</b> <code>{b.get('ifsc_code') or 'N/A'}</code><br>
+            <b>SWIFT / BIC Code:</b> <code>{b.get('swift_code') or 'N/A'}</code><br>
+            <b>UPI / Wire Details:</b> {b.get('upi_id') or b.get('international_transfer_details') or 'N/A'}<br>
+            <b>Default for Currency:</b> {'⭐ Yes' if b.get('is_default') else 'No'}<br>
+            <b>Status:</b> {b.get('status', 'Active')}
+        </div>
+    """, unsafe_allow_html=True)
+
+@st.dialog("👥 Edit User Account")
+def edit_user_dialog(user):
+    st.write(f"Editing User: **{user.get('employee_name')}** (`{user.get('username')}`)")
+    u_emp = st.text_input("Employee Name", value=user.get("employee_name", ""), key="eu_emp")
+    roles = ["Super Admin", "Admin", "Sales Manager", "Sales Executive", "Reservation Staff", "Accounts"]
+    r_idx = roles.index(user.get("role")) if user.get("role") in roles else 3
+    u_role = st.selectbox("Role", roles, index=r_idx, key="eu_role")
+    u_stat = st.selectbox("Status", ["Active", "Inactive"], index=0 if user.get("status") == "Active" else 1, key="eu_stat")
+    u_pwd = st.text_input("Reset Password (leave empty to keep current)", type="password", key="eu_pwd")
+    
+    if st.button("💾 Save User Changes", type="primary", use_container_width=True, key="eu_save"):
+        database.update_user(user["user_id"], employee_name=u_emp, role=u_role, status=u_stat, new_password=u_pwd if u_pwd else None)
+        st.success("User updated successfully!")
+        st.rerun()
+
 def render_settings():
     st.markdown("""
         <div style="background: linear-gradient(135deg, #0b3c5d 0%, #1e293b 100%); padding: 16px 20px; border-radius: 8px; color: white; margin-bottom: 16px;">
             <div style="font-size: 20px; font-weight: 700;">⚙️ System Settings & Company Profiles</div>
-            <div style="font-size: 12px; color: #d9b310; margin-top: 2px;">Dual-Office Profiles (🇮🇳 India & 🇹🇭 Thailand), Multi-Currency Banking & Statutory Registrations</div>
+            <div style="font-size: 12px; color: #d9b310; margin-top: 2px;">Dual-Office Profiles (🇮🇳 India & 🇹🇭 Thailand), Multi-Currency Banking, Statutory Registrations & RBAC</div>
         </div>
     """, unsafe_allow_html=True)
 
-    # 8 Organized Tabs
-    tab_overview, tab_india_prof, tab_thai_prof, tab_india_bnk, tab_thai_bnk, tab_india_stat, tab_thai_stat, tab_defaults = st.tabs([
+    # 9 Organized Tabs
+    tab_overview, tab_india_prof, tab_thai_prof, tab_india_bnk, tab_thai_bnk, tab_india_stat, tab_thai_stat, tab_defaults, tab_users = st.tabs([
         "🏢 Company Overview",
         "🇮🇳 India Office Profile",
         "🇹🇭 Thailand Office Profile",
@@ -26,7 +115,8 @@ def render_settings():
         "🏦 Thailand Bank Accounts",
         "📜 India Statutory & Tax",
         "📜 Thailand Statutory & TAT",
-        "⚙️ Operating Defaults"
+        "⚙️ Operating Defaults",
+        "👥 User Management & RBAC"
     ])
 
     # =========================================================================
@@ -228,7 +318,7 @@ def render_settings():
             st.rerun()
 
     # =========================================================================
-    # TAB 4: INDIA BANK ACCOUNTS
+    # TAB 4: INDIA BANK ACCOUNTS (Module 4 - Full CRUD & Default Control)
     # =========================================================================
     with tab_india_bnk:
         st.markdown("### 🏦 Indian Bank Account Management")
@@ -237,25 +327,35 @@ def render_settings():
         in_banks = database.get_bank_accounts("India")
         for b in in_banks:
             with st.container():
-                bcol1, bcol2, bcol3 = st.columns([3, 1.5, 1])
+                bcol1, bcol2, bcol3 = st.columns([3, 1.2, 1.8])
                 with bcol1:
-                    def_badge = "⭐ [DEFAULT FOR INR]" if b.get("is_default") else ""
-                    st.markdown(f"**{b['bank_name']}** — `{b['account_number']}` {def_badge}")
-                    st.caption(f"Account Holder: {b['account_holder']} | Type: {b['account_type']} | IFSC: `{b['ifsc_code']}` | Branch: {b['branch_name']}")
+                    def_badge = "<span style='background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px;'>⭐ DEFAULT FOR INR</span>" if b.get("is_default") else ""
+                    st.markdown(f"**{b['bank_name']}** — ` {mask_account(b['account_number'])} ` {def_badge}", unsafe_allow_html=True)
+                    st.caption(f"Holder: {b['account_holder']} | Type: {b['account_type']} | IFSC: `{b['ifsc_code']}` | Branch: {b['branch_name']}")
                     if b.get("upi_id"):
                         st.caption(f"UPI ID: `{b['upi_id']}`")
                 with bcol2:
-                    st.write(f"Currency: **{b['currency']}**")
-                    st.write(f"Status: **{b.get('status', 'Active')}**")
+                    st.markdown(f"Currency: **{b['currency']}**")
+                    st.markdown(f"Status: **{b.get('status', 'Active')}**")
                 with bcol3:
-                    if not b.get("is_default"):
-                        if st.button("Set Default", key=f"set_def_in_{b['bank_id']}"):
-                            database.set_default_bank_account(b['bank_id'], "India")
+                    btn_c1, btn_c2 = st.columns(2)
+                    with btn_c1:
+                        if st.button("👁️ View", key=f"v_in_{b['bank_id']}", use_container_width=True):
+                            view_bank_dialog(b)
+                    with btn_c2:
+                        if st.button("✏️ Edit", key=f"e_in_{b['bank_id']}", use_container_width=True):
+                            edit_bank_dialog(b)
+                    btn_c3, btn_c4 = st.columns(2)
+                    with btn_c3:
+                        if not b.get("is_default"):
+                            if st.button("⭐ Default", key=f"set_def_in_{b['bank_id']}", use_container_width=True):
+                                database.set_default_bank_account(b['bank_id'], "India", b.get("currency"))
+                                st.rerun()
+                    with btn_c4:
+                        if st.button("🗑️ Del", key=f"del_in_{b['bank_id']}", use_container_width=True):
+                            database.delete_bank_account(b['bank_id'])
+                            st.success("Bank account removed.")
                             st.rerun()
-                    if st.button("🗑️ Delete", key=f"del_in_{b['bank_id']}"):
-                        database.delete_bank_account(b['bank_id'])
-                        st.success("Bank account removed.")
-                        st.rerun()
             st.markdown("<hr style='margin: 8px 0; border: none; border-top: 1px solid #f1f5f9;'>", unsafe_allow_html=True)
 
         with st.expander("➕ Add New Indian Bank Account"):
@@ -272,7 +372,7 @@ def render_settings():
                 nb_upi = st.text_input("UPI ID (Optional)", value="triptoasia@kotak", key="new_in_bupi")
                 nb_def = st.checkbox("Set as Default Account for India", value=False, key="new_in_bdef")
                 
-            if st.button("Save Indian Bank Account"):
+            if st.button("Save Indian Bank Account", type="primary"):
                 if nb_name and nb_no:
                     database.save_bank_account({
                         "country": "India",
@@ -294,7 +394,7 @@ def render_settings():
                     st.error("Bank name and account number are required.")
 
     # =========================================================================
-    # TAB 5: THAILAND BANK ACCOUNTS
+    # TAB 5: THAILAND BANK ACCOUNTS (Module 4 - Multi-Currency THB/USD)
     # =========================================================================
     with tab_thai_bnk:
         st.markdown("### 🏦 Thailand Bank Account Management")
@@ -303,30 +403,41 @@ def render_settings():
         th_banks = database.get_bank_accounts("Thailand")
         for b in th_banks:
             with st.container():
-                bcol1, bcol2, bcol3 = st.columns([3, 1.5, 1])
+                bcol1, bcol2, bcol3 = st.columns([3, 1.2, 1.8])
                 with bcol1:
-                    def_badge = "⭐ [DEFAULT FOR THB]" if b.get("is_default") else ""
-                    st.markdown(f"**{b['bank_name']}** — `{b['account_number']}` ({b['currency']}) {def_badge}")
-                    st.caption(f"Account Holder: {b['account_holder']} | SWIFT: `{b['swift_code']}` | Branch: {b['branch_name']}")
+                    def_badge = f"<span style='background:#dbeafe; color:#1e40af; font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px;'>⭐ DEFAULT FOR {b['currency']}</span>" if b.get("is_default") else ""
+                    st.markdown(f"**{b['bank_name']}** — ` {mask_account(b['account_number'])} ` ({b['currency']}) {def_badge}", unsafe_allow_html=True)
+                    st.caption(f"Holder: {b['account_holder']} | SWIFT: `{b['swift_code']}` | Branch: {b['branch_name']}")
                     if b.get("international_transfer_details"):
                         st.caption(f"Wire Instructions: {b['international_transfer_details']}")
                 with bcol2:
-                    st.write(f"Currency: **{b['currency']}**")
-                    st.write(f"Status: **{b.get('status', 'Active')}**")
+                    st.markdown(f"Currency: **{b['currency']}**")
+                    st.markdown(f"Status: **{b.get('status', 'Active')}**")
                 with bcol3:
-                    if not b.get("is_default"):
-                        if st.button("Set Default", key=f"set_def_th_{b['bank_id']}"):
-                            database.set_default_bank_account(b['bank_id'], "Thailand")
-                            # Sync backwards compatibility
-                            database.update_setting("BANK_NAME", b['bank_name'])
-                            database.update_setting("ACCOUNT_NAME", b['account_holder'])
-                            database.update_setting("ACCOUNT_NO_THB", b['account_number'])
-                            database.update_setting("SWIFT_CODE", b.get('swift_code', ''))
+                    btn_c1, btn_c2 = st.columns(2)
+                    with btn_c1:
+                        if st.button("👁️ View", key=f"v_th_{b['bank_id']}", use_container_width=True):
+                            view_bank_dialog(b)
+                    with btn_c2:
+                        if st.button("✏️ Edit", key=f"e_th_{b['bank_id']}", use_container_width=True):
+                            edit_bank_dialog(b)
+                    btn_c3, btn_c4 = st.columns(2)
+                    with btn_c3:
+                        if not b.get("is_default"):
+                            if st.button("⭐ Default", key=f"set_def_th_{b['bank_id']}", use_container_width=True):
+                                database.set_default_bank_account(b['bank_id'], "Thailand", b.get("currency"))
+                                # Sync backwards compatibility
+                                if b.get("currency") == "THB":
+                                    database.update_setting("BANK_NAME", b['bank_name'])
+                                    database.update_setting("ACCOUNT_NAME", b['account_holder'])
+                                    database.update_setting("ACCOUNT_NO_THB", b['account_number'])
+                                    database.update_setting("SWIFT_CODE", b.get('swift_code', ''))
+                                st.rerun()
+                    with btn_c4:
+                        if st.button("🗑️ Del", key=f"del_th_{b['bank_id']}", use_container_width=True):
+                            database.delete_bank_account(b['bank_id'])
+                            st.success("Bank account removed.")
                             st.rerun()
-                    if st.button("🗑️ Delete", key=f"del_th_{b['bank_id']}"):
-                        database.delete_bank_account(b['bank_id'])
-                        st.success("Bank account removed.")
-                        st.rerun()
             st.markdown("<hr style='margin: 8px 0; border: none; border-top: 1px solid #f1f5f9;'>", unsafe_allow_html=True)
 
         with st.expander("➕ Add New Thailand Bank Account"):
@@ -342,7 +453,7 @@ def render_settings():
                 tb_intl = st.text_input("International Wire Instructions", value="Direct Telegraphic Transfer (TT)", key="new_th_bintl")
                 tb_def = st.checkbox("Set as Default Account for Thailand", value=False, key="new_th_bdef")
                 
-            if st.button("Save Thailand Bank Account"):
+            if st.button("Save Thailand Bank Account", type="primary"):
                 if tb_name and tb_no:
                     database.save_bank_account({
                         "country": "Thailand",
@@ -512,3 +623,87 @@ def render_settings():
             database.update_setting("DEFAULT_ISSUING_OFFICE", d_office)
             st.success("Operating defaults updated successfully!")
             st.rerun()
+
+    # =========================================================================
+    # TAB 9: USER MANAGEMENT & ROLE-BASED ACCESS CONTROL (Module 2)
+    # =========================================================================
+    with tab_users:
+        st.markdown("### 👥 User Accounts & Role-Based Access Control (RBAC)")
+        st.caption("Manage internal staff accounts, role permissions, and access credentials.")
+        
+        users_list = database.get_users()
+        
+        # Display user stats
+        u_col1, u_col2, u_col3 = st.columns(3)
+        with u_col1:
+            st.metric("Total Users", len(users_list))
+        with u_col2:
+            st.metric("Active Staff", sum(1 for u in users_list if u.get("status") == "Active"))
+        with u_col3:
+            st.metric("Super Admins", sum(1 for u in users_list if u.get("role") == "Super Admin"))
+            
+        st.markdown("---")
+        
+        # User List with Action Buttons
+        for u in users_list:
+            with st.container():
+                uc1, uc2, uc3 = st.columns([3, 2, 1.5])
+                with uc1:
+                    role_colors = {
+                        "Super Admin": "#dc2626",
+                        "Admin": "#ea580c",
+                        "Sales Manager": "#0284c7",
+                        "Sales Executive": "#059669",
+                        "Reservation Staff": "#7c3aed",
+                        "Accounts": "#d97706"
+                    }
+                    rc = role_colors.get(u['role'], "#475569")
+                    role_badge = f"<span style='background:{rc}18; color:{rc}; border:1px solid {rc}50; font-size:11px; font-weight:700; padding:2px 8px; border-radius:12px;'>{u['role']}</span>"
+                    st.markdown(f"**{u['employee_name']}** (`{u['username']}`) {role_badge}", unsafe_allow_html=True)
+                    st.caption(f"User ID: `{u['user_id']}` | Last Login: {u.get('last_login') or 'Never'}")
+                with uc2:
+                    st.markdown(f"Status: **{u.get('status', 'Active')}**")
+                    st.caption(f"Created: {u.get('created_at', 'Initial Seed')}")
+                with uc3:
+                    ub_c1, ub_c2 = st.columns(2)
+                    with ub_c1:
+                        if st.button("✏️ Edit", key=f"e_usr_{u['user_id']}", use_container_width=True):
+                            edit_user_dialog(u)
+                    with ub_c2:
+                        if u.get("role") != "Super Admin" or sum(1 for x in users_list if x.get("role") == "Super Admin") > 1:
+                            if st.button("🗑️ Del", key=f"del_usr_{u['user_id']}", use_container_width=True):
+                                ok, msg = database.delete_user(u["user_id"])
+                                if ok:
+                                    st.success(msg)
+                                else:
+                                    st.error(msg)
+                                st.rerun()
+            st.markdown("<hr style='margin: 6px 0; border: none; border-top: 1px solid #f1f5f9;'>", unsafe_allow_html=True)
+
+        # Add New User Expander
+        with st.expander("➕ Create New User Account"):
+            nu_c1, nu_c2 = st.columns(2)
+            with nu_c1:
+                nu_name = st.text_input("Employee Full Name", key="nu_name", placeholder="e.g. Ananya Sharma")
+                nu_uname = st.text_input("Username (Login ID)", key="nu_uname", placeholder="e.g. ananya")
+            with nu_c2:
+                nu_role = st.selectbox("Assigned Role", [
+                    "Sales Executive",
+                    "Sales Manager",
+                    "Reservation Staff",
+                    "Accounts",
+                    "Admin",
+                    "Super Admin"
+                ], key="nu_role")
+                nu_pwd = st.text_input("Initial Password", type="password", key="nu_pwd", placeholder="Minimum 6 characters")
+                
+            if st.button("Create User Account", type="primary", key="btn_create_user"):
+                if nu_name and nu_uname and nu_pwd:
+                    ok, res = database.create_user(nu_name, nu_uname, nu_pwd, nu_role)
+                    if ok:
+                        st.success(f"✅ User created successfully! ID: **{res}**")
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to create user: {res}")
+                else:
+                    st.error("Please fill in Employee Name, Username, and Password.")

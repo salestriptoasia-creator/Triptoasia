@@ -313,7 +313,7 @@ def render_quotations_history():
     with act_col2:
         if st.button("✏️ Edit Quotation", use_container_width=True, help="Load this quotation into Create Quotation editor in-place"):
             load_quotation_into_builder(selected_quote)
-            st.session_state["main_nav_page"] = "📝 Create Quotation"
+            st.session_state["nav_redirect"] = "📝 Create Quotation"
             st.rerun()
             
     with act_col3:
@@ -325,7 +325,7 @@ def render_quotations_history():
             if new_rev_id:
                 new_record = database.get_quotation_by_id(new_rev_id)
                 load_quotation_into_builder(new_record)
-                st.session_state["main_nav_page"] = "📝 Create Quotation"
+                st.session_state["nav_redirect"] = "📝 Create Quotation"
                 st.success(f"✅ Created new revision: **{new_rev_id}**! Opening in editor...")
                 st.rerun()
                 

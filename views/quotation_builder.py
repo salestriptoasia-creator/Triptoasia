@@ -23,11 +23,28 @@ import whatsapp_builder
 # STATE INITIALIZATION & REACTIVE SYNCHRONIZATION
 # =========================================================================
 
+def make_json_safe(obj):
+    """Recursively convert date/datetime objects to ISO string format."""
+    if isinstance(obj, (datetime, date)):
+        return obj.strftime("%Y-%m-%d")
+    elif isinstance(obj, dict):
+        return {k: make_json_safe(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [make_json_safe(elem) for elem in obj]
+    return obj
+
 def init_builder_state():
     today = date.today()
     default_start = today + timedelta(days=1)
     default_end = today + timedelta(days=5)
     
+    if "htl_rev" not in st.session_state:
+        st.session_state["htl_rev"] = 0
+    if "trf_rev" not in st.session_state:
+        st.session_state["trf_rev"] = 0
+    if "sgt_rev" not in st.session_state:
+        st.session_state["sgt_rev"] = 0
+        
     if "qb_start_date" not in st.session_state:
         st.session_state["qb_start_date"] = default_start
     if "qb_end_date" not in st.session_state:
@@ -45,19 +62,40 @@ def init_builder_state():
     if "qb_selected_agent_id" not in st.session_state:
         st.session_state["qb_selected_agent_id"] = "DIRECT"
         
+    if "qb_destinations" not in st.session_state or not st.session_state["qb_destinations"]:
+        s_d = st.session_state["qb_start_date"]
+        st.session_state["qb_destinations"] = [
+            {"destination": "Bangkok", "nights": 2, "check_in": s_d, "check_out": s_d + timedelta(days=2)},
+            {"destination": "Pattaya", "nights": 2, "check_in": s_d + timedelta(days=2), "check_out": s_d + timedelta(days=4)}
+        ]
+        
     days, nights = models.calculate_days_and_nights(st.session_state["qb_start_date"], st.session_state["qb_end_date"])
+    s_d = st.session_state["qb_start_date"]
     
     if "qb_hotels" not in st.session_state or not st.session_state["qb_hotels"]:
         st.session_state["qb_hotels"] = [
             {
-                "hotel_name": "Holiday Inn Pattaya",
+                "hotel_name": "The Berkeley Hotel Pratunam (Deluxe)",
+                "destination": "Bangkok",
+                "room_type": "Deluxe",
+                "meal_plan": "Breakfast",
+                "check_in": s_d,
+                "check_out": s_d + timedelta(days=2),
+                "rooms": 1,
+                "nights": 2,
+                "rate": 2800.0,
+                "currency": "THB",
+                "is_auto": True
+            },
+            {
+                "hotel_name": "Holiday Inn Pattaya (Deluxe)",
                 "destination": "Pattaya",
                 "room_type": "Deluxe",
                 "meal_plan": "Breakfast",
-                "check_in": st.session_state["qb_start_date"],
-                "check_out": st.session_state["qb_end_date"],
+                "check_in": s_d + timedelta(days=2),
+                "check_out": s_d + timedelta(days=4),
                 "rooms": 1,
-                "nights": nights or 1,
+                "nights": 2,
                 "rate": 2500.0,
                 "currency": "THB",
                 "is_auto": True
@@ -67,8 +105,8 @@ def init_builder_state():
     if "qb_transfers" not in st.session_state or not st.session_state["qb_transfers"]:
         st.session_state["qb_transfers"] = [
             {
-                "date": st.session_state["qb_start_date"],
-                "route": "BKK Airport to Pattaya Hotel",
+                "date": s_d,
+                "route": "BKK Airport to Bangkok Hotel",
                 "service_type": "Private",
                 "vehicle_category": "Van",
                 "vehicle_type": "Toyota Commuter VIP",
@@ -80,7 +118,20 @@ def init_builder_state():
                 "is_auto": True
             },
             {
-                "date": st.session_state["qb_end_date"],
+                "date": s_d + timedelta(days=2),
+                "route": "Bangkok Hotel to Pattaya Hotel",
+                "service_type": "Private",
+                "vehicle_category": "Van",
+                "vehicle_type": "Toyota Commuter VIP",
+                "pax": 2,
+                "vehicle_capacity": 9,
+                "vehicles_required": 1,
+                "rate": 2500.0,
+                "currency": "THB",
+                "is_auto": True
+            },
+            {
+                "date": s_d + timedelta(days=4),
                 "route": "Pattaya Hotel to BKK Airport",
                 "service_type": "Private",
                 "vehicle_category": "Van",
@@ -125,8 +176,73 @@ def init_builder_state():
     if "qb_itinerary_edited" not in st.session_state:
         st.session_state["qb_itinerary_edited"] = False
 
+def sync_multi_city_schedule():
+    """Recalculates sequential dates for all destinations in qb_destinations."""
+    s_date = st.session_state.get("qb_start_date", date.today() + timedelta(days=1))
+    cur_in = s_date
+    tot_nights = 0
+    dests = st.session_state.get("qb_destinations", [])
+    for d in dests:
+        nts = max(1, int(d.get("nights", 1)))
+        d["check_in"] = cur_in
+        d["check_out"] = cur_in + timedelta(days=nts)
+        d["nights"] = nts
+        cur_in = d["check_out"]
+        tot_nights += nts
+    st.session_state["qb_end_date"] = cur_in
+    if "input_end_date" in st.session_state:
+        st.session_state["input_end_date"] = cur_in
+    if dests:
+        st.session_state["qb_destination"] = " & ".join(d["destination"] for d in dests)
+    return cur_in, tot_nights
+
+def on_start_date_change():
+    new_start = st.session_state.get("input_start_date")
+    if new_start:
+        st.session_state["qb_start_date"] = new_start
+        sync_multi_city_schedule()
+        sync_dates_and_pax()
+
+def on_end_date_change():
+    new_end = st.session_state.get("input_end_date")
+    new_start = st.session_state.get("qb_start_date")
+    if new_end and new_start:
+        st.session_state["qb_end_date"] = new_end
+        dests = st.session_state.get("qb_destinations", [])
+        if dests:
+            tot_n = max(1, (new_end - new_start).days)
+            prev_n = sum(int(d.get("nights", 1)) for d in dests[:-1])
+            dests[-1]["nights"] = max(1, tot_n - prev_n)
+            if f"mc_nts_{len(dests)-1}" in st.session_state:
+                st.session_state[f"mc_nts_{len(dests)-1}"] = dests[-1]["nights"]
+            sync_multi_city_schedule()
+        sync_dates_and_pax()
+
+def on_pax_change():
+    st.session_state["qb_adults"] = st.session_state.get("input_adults", 2)
+    st.session_state["qb_children"] = st.session_state.get("input_children", 0)
+    st.session_state["qb_infants"] = st.session_state.get("input_infants", 0)
+    sync_dates_and_pax()
+
+def on_mc_dest_change(d_idx):
+    val = st.session_state.get(f"mc_dest_{d_idx}")
+    if val and d_idx < len(st.session_state.get("qb_destinations", [])):
+        st.session_state["qb_destinations"][d_idx]["destination"] = val
+        sync_multi_city_schedule()
+        sync_dates_and_pax()
+
+def on_mc_nights_change(d_idx):
+    val = st.session_state.get(f"mc_nts_{d_idx}")
+    if val and d_idx < len(st.session_state.get("qb_destinations", [])):
+        st.session_state["qb_destinations"][d_idx]["nights"] = int(val)
+        sync_multi_city_schedule()
+        sync_dates_and_pax()
+
 def sync_dates_and_pax():
-    """Reactive synchronization triggered whenever dates or guest counts change."""
+    """Reactive synchronization triggered whenever dates, multi-city nights, or guest counts change."""
+    if "qb_destinations" in st.session_state and st.session_state["qb_destinations"]:
+        sync_multi_city_schedule()
+        
     s_date = st.session_state.get("qb_start_date", date.today() + timedelta(days=1))
     e_date = st.session_state.get("qb_end_date", date.today() + timedelta(days=5))
     adults = st.session_state.get("qb_adults", 2)
@@ -138,94 +254,66 @@ def sync_dates_and_pax():
     room_alloc = models.calculate_hotel_room_allocation(adults, children, infants)
     veh_alloc = models.calculate_vehicle_allocation(total_pax, mode="lowest_cost")
     
-    # 1. Sync Hotels
-    for idx, h in enumerate(st.session_state.get("qb_hotels", [])):
-        h["check_in"] = s_date
-        h["check_out"] = e_date
-        h["nights"] = nights or 1
-        if h.get("is_auto", True):
+    # 1. Sync Hotels to Multi-City Destinations
+    hotels = st.session_state.get("qb_hotels", [])
+    dests = st.session_state.get("qb_destinations", [])
+    if dests and len(hotels) == len(dests):
+        for idx in range(len(hotels)):
+            hotels[idx]["check_in"] = dests[idx]["check_in"]
+            hotels[idx]["check_out"] = dests[idx]["check_out"]
+            hotels[idx]["nights"] = dests[idx]["nights"]
+            hotels[idx]["rooms"] = room_alloc["required_rooms"]
+            hotels[idx]["destination"] = dests[idx]["destination"]
+        st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+    elif len(hotels) == 1:
+        hotels[0]["check_in"] = s_date
+        hotels[0]["check_out"] = e_date
+        hotels[0]["nights"] = nights or 1
+        hotels[0]["rooms"] = room_alloc["required_rooms"]
+        st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+    elif hotels:
+        for idx, h in enumerate(hotels):
+            if dests and idx < len(dests):
+                h["check_in"] = dests[idx]["check_in"]
+                h["check_out"] = dests[idx]["check_out"]
+                h["nights"] = dests[idx]["nights"]
             h["rooms"] = room_alloc["required_rooms"]
-            
-        # Update widget session_state keys if registered
-        if f"h_in_{idx}" in st.session_state:
-            st.session_state[f"h_in_{idx}"] = s_date
-        if f"h_out_{idx}" in st.session_state:
-            st.session_state[f"h_out_{idx}"] = e_date
-        if f"h_nts_{idx}" in st.session_state:
-            st.session_state[f"h_nts_{idx}"] = nights or 1
-        if f"h_rooms_{idx}" in st.session_state and h.get("is_auto", True):
-            st.session_state[f"h_rooms_{idx}"] = room_alloc["required_rooms"]
-            
+        st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+
     # 2. Sync Transfers
     transfers = st.session_state.get("qb_transfers", [])
-    if not transfers:
-        # Auto-create arrival and departure transfers if missing
-        st.session_state["qb_transfers"] = [
-            {
-                "date": s_date,
-                "route": f"Airport to {st.session_state.get('qb_destination', 'Hotel')}",
-                "service_type": "Private",
-                "vehicle_category": veh_alloc["category"],
-                "vehicle_type": veh_alloc["vehicle_name"],
-                "pax": total_pax,
-                "vehicle_capacity": veh_alloc["capacity"],
-                "vehicles_required": veh_alloc["required_vehicles"],
-                "rate": 3000.0,
-                "currency": "THB",
-                "is_auto": True
-            },
-            {
-                "date": e_date,
-                "route": f"{st.session_state.get('qb_destination', 'Hotel')} to Airport",
-                "service_type": "Private",
-                "vehicle_category": veh_alloc["category"],
-                "vehicle_type": veh_alloc["vehicle_name"],
-                "pax": total_pax,
-                "vehicle_capacity": veh_alloc["capacity"],
-                "vehicles_required": veh_alloc["required_vehicles"],
-                "rate": 3000.0,
-                "currency": "THB",
-                "is_auto": True
-            }
-        ]
-    else:
-        for idx, t in enumerate(transfers):
-            if idx == 0:
-                t["date"] = s_date
-                if f"t_date_{idx}" in st.session_state:
-                    st.session_state[f"t_date_{idx}"] = s_date
-            elif idx == len(transfers) - 1:
-                t["date"] = e_date
-                if f"t_date_{idx}" in st.session_state:
-                    st.session_state[f"t_date_{idx}"] = e_date
+    if transfers:
+        transfers[0]["date"] = s_date
+        transfers[0]["pax"] = total_pax
+        transfers[-1]["date"] = e_date
+        transfers[-1]["pax"] = total_pax
+        
+        if dests and len(dests) > 1:
+            for d_i in range(len(dests) - 1):
+                trf_idx = d_i + 1
+                if trf_idx < len(transfers) - 1:
+                    transfers[trf_idx]["date"] = dests[d_i]["check_out"]
+                    transfers[trf_idx]["pax"] = total_pax
                     
+        for t in transfers:
             t["pax"] = total_pax
             cap = t.get("vehicle_capacity", veh_alloc["capacity"])
-            auto_v = math.ceil(total_pax / cap)
+            auto_v = max(1, math.ceil(total_pax / cap))
             if t.get("is_auto", True):
                 t["vehicles_required"] = auto_v
-                
-            if f"t_pax_{idx}" in st.session_state:
-                st.session_state[f"t_pax_{idx}"] = total_pax
-            if f"t_veh_{idx}" in st.session_state and t.get("is_auto", True):
-                st.session_state[f"t_veh_{idx}"] = auto_v
-                
+        st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
+
     # 3. Sync Sightseeing
-    for idx, s in enumerate(st.session_state.get("qb_sightseeing", [])):
+    sightseeing = st.session_state.get("qb_sightseeing", [])
+    for s in sightseeing:
         s["adult_qty"] = adults
         s["child_qty"] = children
         s["infant_qty"] = infants
-        if f"s_aq_{idx}" in st.session_state:
-            st.session_state[f"s_aq_{idx}"] = adults
-        if f"s_cq_{idx}" in st.session_state:
-            st.session_state[f"s_cq_{idx}"] = children
-            
         if s.get("vehicle_rate", 0) > 0 or "VEHICLE" in str(s.get("rate_basis", "")).upper():
-            v_req = math.ceil(total_pax / s.get("vehicle_capacity", 9))
+            v_req = max(1, math.ceil(total_pax / s.get("vehicle_capacity", 9)))
             s["vehicles_required"] = v_req
-            if f"s_vq_{idx}" in st.session_state:
-                st.session_state[f"s_vq_{idx}"] = v_req
-                
+    st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
+
     # 4. Regenerate Itinerary if not manually edited
     if not st.session_state.get("qb_itinerary_edited", False):
         st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
@@ -266,6 +354,28 @@ def load_quotation_into_builder(quote_record):
             st.session_state["qb_end_date"] = datetime.strptime(e_date_str.split()[0], "%Y-%m-%d").date()
         except Exception:
             pass
+
+    # Load Multi-City Destinations (Module 3)
+    if "destinations" in payload and isinstance(payload["destinations"], list) and payload["destinations"]:
+        loaded_dests = []
+        for d in payload["destinations"]:
+            d_copy = dict(d)
+            for dkey in ("check_in", "check_out"):
+                if isinstance(d_copy.get(dkey), str):
+                    try:
+                        d_copy[dkey] = datetime.strptime(d_copy[dkey].split()[0], "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+            loaded_dests.append(d_copy)
+        st.session_state["qb_destinations"] = loaded_dests
+    else:
+        dest_val = payload.get("destination", quote_record.get("destination", "Bangkok & Pattaya"))
+        s_d = st.session_state.get("qb_start_date", date.today() + timedelta(days=1))
+        e_d = st.session_state.get("qb_end_date", s_d + timedelta(days=4))
+        calc_nts = max(1, (e_d - s_d).days)
+        st.session_state["qb_destinations"] = [
+            {"destination": dest_val, "nights": calc_nts, "check_in": s_d, "check_out": e_d}
+        ]
             
     if "hotels" in payload and isinstance(payload["hotels"], list):
         st.session_state["qb_hotels"] = []
@@ -307,6 +417,18 @@ def load_quotation_into_builder(quote_record):
     if "itinerary_days" in payload and isinstance(payload["itinerary_days"], list):
         st.session_state["qb_itinerary_days"] = payload["itinerary_days"]
         st.session_state["qb_itinerary_edited"] = True
+
+    st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+    st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
+    st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
+    st.session_state["input_adults"] = st.session_state["qb_adults"]
+    st.session_state["input_children"] = st.session_state["qb_children"]
+    st.session_state["input_infants"] = st.session_state["qb_infants"]
+    st.session_state["input_start_date"] = st.session_state["qb_start_date"]
+    st.session_state["input_end_date"] = st.session_state["qb_end_date"]
+    for idx, d in enumerate(st.session_state.get("qb_destinations", [])):
+        st.session_state[f"mc_dest_{idx}"] = d.get("destination", "Bangkok")
+        st.session_state[f"mc_nts_{idx}"] = d.get("nights", 2)
 
 # =========================================================================
 # DIRECT MASTER CREATION POPUPS (Requirement 2)
@@ -619,18 +741,22 @@ def render_quotation_builder():
         dcol1, dcol2, dcol3, dcol4, pcol_a, pcol_c, pcol_i, pcol_t = st.columns([1.4, 1.4, 0.7, 0.7, 0.9, 0.9, 0.9, 1.1])
         
         with dcol1:
-            start_date = st.date_input("Travel Start Date", value=st.session_state["qb_start_date"], key="input_start_date")
-            if start_date != st.session_state["qb_start_date"]:
-                st.session_state["qb_start_date"] = start_date
-                sync_dates_and_pax()
-                st.rerun()
+            start_date = st.date_input(
+                "Travel Start Date",
+                value=st.session_state["qb_start_date"],
+                key="input_start_date",
+                on_change=on_start_date_change
+            )
+            st.session_state["qb_start_date"] = start_date
                 
         with dcol2:
-            end_date = st.date_input("Return Date", value=st.session_state["qb_end_date"], key="input_end_date")
-            if end_date != st.session_state["qb_end_date"]:
-                st.session_state["qb_end_date"] = end_date
-                sync_dates_and_pax()
-                st.rerun()
+            end_date = st.date_input(
+                "Return Date",
+                value=st.session_state["qb_end_date"],
+                key="input_end_date",
+                on_change=on_end_date_change
+            )
+            st.session_state["qb_end_date"] = end_date
                 
         days, nights = models.calculate_days_and_nights(start_date, end_date)
         with dcol3:
@@ -639,29 +765,226 @@ def render_quotation_builder():
             st.metric("Nights", nights)
             
         with pcol_a:
-            adults = st.number_input("Adults", min_value=1, max_value=200, value=st.session_state["qb_adults"], step=1, key="input_adults")
-            if adults != st.session_state["qb_adults"]:
-                st.session_state["qb_adults"] = adults
-                sync_dates_and_pax()
-                st.rerun()
+            adults = st.number_input(
+                "Adults",
+                min_value=1,
+                max_value=200,
+                value=st.session_state["qb_adults"],
+                step=1,
+                key="input_adults",
+                on_change=on_pax_change
+            )
+            st.session_state["qb_adults"] = adults
                 
         with pcol_c:
-            children = st.number_input("Children", min_value=0, max_value=50, value=st.session_state["qb_children"], step=1, key="input_children")
-            if children != st.session_state["qb_children"]:
-                st.session_state["qb_children"] = children
-                sync_dates_and_pax()
-                st.rerun()
+            children = st.number_input(
+                "Children",
+                min_value=0,
+                max_value=50,
+                value=st.session_state["qb_children"],
+                step=1,
+                key="input_children",
+                on_change=on_pax_change
+            )
+            st.session_state["qb_children"] = children
                 
         with pcol_i:
-            infants = st.number_input("Infants", min_value=0, max_value=30, value=st.session_state["qb_infants"], step=1, key="input_infants")
-            if infants != st.session_state["qb_infants"]:
-                st.session_state["qb_infants"] = infants
-                sync_dates_and_pax()
-                st.rerun()
+            infants = st.number_input(
+                "Infants",
+                min_value=0,
+                max_value=30,
+                value=st.session_state["qb_infants"],
+                step=1,
+                key="input_infants",
+                on_change=on_pax_change
+            )
+            st.session_state["qb_infants"] = infants
             
         total_pax = adults + children + infants
         with pcol_t:
             st.metric("Total Pax", f"{total_pax} Guests")
+
+        room_alloc = models.calculate_hotel_room_allocation(adults, children, infants)
+        veh_alloc = models.calculate_vehicle_allocation(total_pax, mode="lowest_cost")
+
+        # Multi-City Destination & Stay Distribution Planner (Module 3)
+        st.markdown("<hr style='margin: 12px 0 8px 0; border: none; border-top: 1px solid #e2e8f0;'>", unsafe_allow_html=True)
+        st.markdown("""
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div style="font-weight: 700; color: #0b3c5d; font-size: 13.5px;">🗺️ Multi-City Tour Planner & Stay Distribution</div>
+                <div style="font-size: 11px; color: #64748b;">Sequential Date Chaining &bull; City-Wise Hotel & Transfer Allocation</div>
+            </div>
+        """, unsafe_allow_html=True)
+        
+        dest_master_names = [d["destination_name"] for d in destinations if d.get("destination_name")]
+        if not dest_master_names:
+            dest_master_names = ["Bangkok", "Pattaya", "Phuket", "Krabi", "Chiang Mai", "Koh Samui"]
+            
+        m_head1, m_head2, m_head3, m_head4, m_head5 = st.columns([2.4, 1.2, 1.6, 1.6, 0.6])
+        with m_head1: st.caption("DESTINATION CITY")
+        with m_head2: st.caption("NIGHTS")
+        with m_head3: st.caption("CHECK-IN")
+        with m_head4: st.caption("CHECK-OUT")
+        with m_head5: st.caption("")
+        
+        d_to_del = None
+        for d_idx, c_stay in enumerate(st.session_state["qb_destinations"]):
+            mc_c1, mc_c2, mc_c3, mc_c4, mc_c5 = st.columns([2.4, 1.2, 1.6, 1.6, 0.6])
+            
+            with mc_c1:
+                cur_c_name = c_stay.get("destination", "Bangkok")
+                if cur_c_name not in dest_master_names:
+                    dest_master_names.append(cur_c_name)
+                c_idx = dest_master_names.index(cur_c_name) if cur_c_name in dest_master_names else 0
+                sel_c_name = st.selectbox(
+                    f"City #{d_idx+1}",
+                    dest_master_names,
+                    index=c_idx,
+                    key=f"mc_dest_{d_idx}",
+                    on_change=on_mc_dest_change,
+                    args=(d_idx,),
+                    label_visibility="collapsed"
+                )
+                    
+            with mc_c2:
+                nts_val = st.number_input(
+                    f"Nights #{d_idx+1}",
+                    min_value=1,
+                    max_value=30,
+                    value=c_stay.get("nights", 2),
+                    step=1,
+                    key=f"mc_nts_{d_idx}",
+                    on_change=on_mc_nights_change,
+                    args=(d_idx,),
+                    label_visibility="collapsed"
+                )
+                if nts_val != c_stay.get("nights"):
+                    c_stay["nights"] = int(nts_val)
+                    sync_multi_city_schedule()
+                    sync_dates_and_pax()
+                    st.rerun()
+                    
+            with mc_c3:
+                cin_val = c_stay.get("check_in", start_date)
+                cin_str = cin_val.strftime("%d %b %Y (%a)") if isinstance(cin_val, (date, datetime)) else str(cin_val)
+                st.markdown(f"<div style='padding-top: 6px; font-size: 12px; color: #1e293b; font-weight: 600;'>📅 {cin_str}</div>", unsafe_allow_html=True)
+                
+            with mc_c4:
+                cout_val = c_stay.get("check_out", end_date)
+                cout_str = cout_val.strftime("%d %b %Y (%a)") if isinstance(cout_val, (date, datetime)) else str(cout_val)
+                st.markdown(f"<div style='padding-top: 6px; font-size: 12px; color: #1e293b; font-weight: 600;'>📅 {cout_str}</div>", unsafe_allow_html=True)
+                
+            with mc_c5:
+                if len(st.session_state["qb_destinations"]) > 1:
+                    if st.button("✕", key=f"mc_del_{d_idx}", help="Remove this city"):
+                        d_to_del = d_idx
+                        
+        if d_to_del is not None:
+            st.session_state["qb_destinations"].pop(d_to_del)
+            sync_multi_city_schedule()
+            sync_dates_and_pax()
+            st.rerun()
+            
+        mc_btn1, mc_btn2, mc_btn3 = st.columns([1.6, 2.0, 2.2])
+        with mc_btn1:
+            if st.button("➕ Add City / Destination", key="btn_add_mc_city"):
+                existing = [x["destination"] for x in st.session_state["qb_destinations"]]
+                next_city = next((cand for cand in dest_master_names if cand not in existing), "Phuket")
+                st.session_state["qb_destinations"].append({
+                    "destination": next_city,
+                    "nights": 2,
+                    "check_in": st.session_state["qb_end_date"],
+                    "check_out": st.session_state["qb_end_date"] + timedelta(days=2)
+                })
+                sync_multi_city_schedule()
+                sync_dates_and_pax()
+                st.rerun()
+                
+        with mc_btn2:
+            if st.button("🏨 Sync Hotels to Multi-City", key="btn_sync_mc_hotels"):
+                new_hotels = []
+                for city_stay in st.session_state["qb_destinations"]:
+                    c_name = city_stay["destination"]
+                    matched_h = next((h for h in hotels_catalog if c_name.lower() in h.get("destination", "").lower()), None)
+                    if not matched_h:
+                        matched_h = hotels_catalog[0] if hotels_catalog else {
+                            "hotel_name": f"{c_name} Central Hotel",
+                            "destination": c_name,
+                            "room_type": "Deluxe",
+                            "room_rate": 2500.0,
+                            "meal_plan": "Breakfast",
+                            "currency": "THB"
+                        }
+                    new_hotels.append({
+                        "hotel_name": f"{matched_h['hotel_name']} ({matched_h.get('room_type', 'Deluxe')})",
+                        "destination": matched_h.get("destination", c_name),
+                        "check_in": city_stay["check_in"],
+                        "check_out": city_stay["check_out"],
+                        "rooms": room_alloc["required_rooms"],
+                        "nights": city_stay["nights"],
+                        "rate": float(matched_h.get("room_rate", 2400.0)),
+                        "currency": matched_h.get("currency", "THB"),
+                        "room_type": matched_h.get("room_type", "Deluxe"),
+                        "meal_plan": matched_h.get("meal_plan", "Breakfast"),
+                        "is_auto": True
+                    })
+                st.session_state["qb_hotels"] = new_hotels
+                st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+                st.success(f"✅ Created {len(new_hotels)} hotels aligned with multi-city schedule!")
+                st.rerun()
+
+        with mc_btn3:
+            if st.button("🚐 Sync Inter-City Transfers", key="btn_sync_mc_transfers"):
+                dests = st.session_state["qb_destinations"]
+                new_transfers = []
+                c0 = dests[0]["destination"]
+                new_transfers.append({
+                    "date": dests[0]["check_in"],
+                    "route": f"BKK Airport to {c0} Hotel",
+                    "service_type": "Private",
+                    "vehicle_category": veh_alloc["category"],
+                    "vehicle_type": veh_alloc["vehicle_name"],
+                    "vehicle_capacity": veh_alloc["capacity"],
+                    "pax": total_pax,
+                    "vehicles_required": veh_alloc["required_vehicles"],
+                    "rate": 3000.0,
+                    "currency": "THB",
+                    "is_auto": True
+                })
+                for idx in range(len(dests) - 1):
+                    c_from = dests[idx]["destination"]
+                    c_to = dests[idx + 1]["destination"]
+                    new_transfers.append({
+                        "date": dests[idx]["check_out"],
+                        "route": f"{c_from} Hotel to {c_to} Hotel",
+                        "service_type": "Private",
+                        "vehicle_category": veh_alloc["category"],
+                        "vehicle_type": veh_alloc["vehicle_name"],
+                        "vehicle_capacity": veh_alloc["capacity"],
+                        "pax": total_pax,
+                        "vehicles_required": veh_alloc["required_vehicles"],
+                        "rate": 2500.0,
+                        "currency": "THB",
+                        "is_auto": True
+                    })
+                cN = dests[-1]["destination"]
+                new_transfers.append({
+                    "date": dests[-1]["check_out"],
+                    "route": f"{cN} Hotel to BKK Airport",
+                    "service_type": "Private",
+                    "vehicle_category": veh_alloc["category"],
+                    "vehicle_type": veh_alloc["vehicle_name"],
+                    "vehicle_capacity": veh_alloc["capacity"],
+                    "pax": total_pax,
+                    "vehicles_required": veh_alloc["required_vehicles"],
+                    "rate": 3000.0,
+                    "currency": "THB",
+                    "is_auto": True
+                })
+                st.session_state["qb_transfers"] = new_transfers
+                st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
+                st.success(f"✅ Generated {len(new_transfers)} transfer routes including inter-city!")
+                st.rerun()
 
     # =========================================================================
     # CENTRAL INTELLIGENT ALLOCATIONS (Requirements 3, 4, 7)
@@ -694,17 +1017,17 @@ def render_quotation_builder():
                 infants=infants,
                 hotels_catalog=hotels_catalog,
                 transfers_catalog=transfers_catalog,
-                sightseeing_catalog=sightseeing_catalog
+                sightseeing_catalog=sightseeing_catalog,
+                destinations_list=st.session_state.get("qb_destinations", [])
             )
             st.session_state["qb_hotels"] = auto_plan["hotels"]
             st.session_state["qb_transfers"] = auto_plan["transfers"]
             st.session_state["qb_sightseeing"] = auto_plan["sightseeing"]
             st.session_state["qb_itinerary_days"] = auto_plan["itinerary_days"]
             st.session_state["qb_itinerary_edited"] = False
-            # Clear widget keys so they reload cleanly from updated model
-            for k in list(st.session_state.keys()):
-                if k.startswith(("h_", "t_", "s_")):
-                    del st.session_state[k]
+            st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+            st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
+            st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
             st.success(f"✅ All services auto-allocated for {adults} Adults, {children} Children ({days} Days / {nights} Nights)!")
             st.rerun()
             
@@ -745,6 +1068,7 @@ def render_quotation_builder():
     with hth7: st.markdown("<b style='font-size:11px; color:#475569;'>TOTAL AMOUNT</b>", unsafe_allow_html=True)
     with hth8: st.write("")
 
+    htl_rev = st.session_state.get("htl_rev", 0)
     for idx, h in enumerate(st.session_state["qb_hotels"]):
         with st.container():
             hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8 = st.columns([2.6, 1.2, 1.2, 0.8, 0.8, 1.2, 1.2, 0.5])
@@ -769,12 +1093,12 @@ def render_quotation_builder():
                     f"Hotel Master #{idx+1}",
                     hotel_options,
                     index=matched_idx,
-                    key=f"h_master_{idx}",
+                    key=f"h_master_{idx}_{htl_rev}",
                     label_visibility="collapsed"
                 )
                 
                 # Check if user switched master selection
-                last_sel_key = f"h_last_sel_{idx}"
+                last_sel_key = f"h_last_sel_{idx}_{htl_rev}"
                 if st.session_state.get(last_sel_key) != sel_master:
                     st.session_state[last_sel_key] = sel_master
                     if sel_master != "-- Custom Hotel Entry --":
@@ -798,39 +1122,38 @@ def render_quotation_builder():
                             h["meal_plan"] = matched_rate.get("meal_plan", "Breakfast")
                             h["rate"] = float(matched_rate["room_rate"])
                             h["currency"] = matched_rate.get("currency", "THB")
-                            # Directly update widget session_state keys
-                            st.session_state[f"h_name_{idx}"] = matched_rate["hotel_name"]
-                            st.session_state[f"h_rate_{idx}"] = float(matched_rate["room_rate"])
+                            st.session_state[f"h_name_{idx}_{htl_rev}"] = matched_rate["hotel_name"]
+                            st.session_state[f"h_rate_{idx}_{htl_rev}"] = float(matched_rate["room_rate"])
                         else:
                             h["hotel_name"] = sel_h_name
                             h["room_type"] = sel_h_rtype
-                            st.session_state[f"h_name_{idx}"] = sel_h_name
+                            st.session_state[f"h_name_{idx}_{htl_rev}"] = sel_h_name
                             
                 custom_name = st.text_input(
                     f"Name #{idx+1}",
                     value=h.get("hotel_name", "Holiday Inn Pattaya"),
-                    key=f"h_name_{idx}",
+                    key=f"h_name_{idx}_{htl_rev}",
                     label_visibility="collapsed"
                 )
                 h["hotel_name"] = custom_name
                 
             with hc2:
-                cin = st.date_input(f"Check-In #{idx+1}", value=h.get("check_in", start_date), key=f"h_in_{idx}", label_visibility="collapsed")
+                cin = st.date_input(f"Check-In #{idx+1}", value=h.get("check_in", start_date), key=f"h_in_{idx}_{htl_rev}", label_visibility="collapsed")
                 h["check_in"] = cin
             with hc3:
-                cout = st.date_input(f"Check-Out #{idx+1}", value=h.get("check_out", end_date), key=f"h_out_{idx}", label_visibility="collapsed")
+                cout = st.date_input(f"Check-Out #{idx+1}", value=h.get("check_out", end_date), key=f"h_out_{idx}_{htl_rev}", label_visibility="collapsed")
                 h["check_out"] = cout
             with hc4:
-                rooms = st.number_input(f"Rooms #{idx+1}", min_value=1, max_value=100, value=h.get("rooms", room_alloc["required_rooms"]), key=f"h_rooms_{idx}", label_visibility="collapsed")
+                rooms = st.number_input(f"Rooms #{idx+1}", min_value=1, max_value=100, value=h.get("rooms", room_alloc["required_rooms"]), key=f"h_rooms_{idx}_{htl_rev}", label_visibility="collapsed")
                 if rooms != room_alloc["required_rooms"]:
                     h["is_auto"] = False
                 h["rooms"] = rooms
             with hc5:
                 calc_h_nights = max(1, (h["check_out"] - h["check_in"]).days) if h.get("check_out") and h.get("check_in") else nights or 1
-                nts = st.number_input(f"Nights #{idx+1}", min_value=1, max_value=60, value=calc_h_nights, key=f"h_nts_{idx}", label_visibility="collapsed")
+                nts = st.number_input(f"Nights #{idx+1}", min_value=1, max_value=60, value=calc_h_nights, key=f"h_nts_{idx}_{htl_rev}", label_visibility="collapsed")
                 h["nights"] = nts
             with hc6:
-                rate = st.number_input(f"Rate/Nt #{idx+1}", min_value=0.0, value=float(h.get("rate", 2500.0)), step=100.0, key=f"h_rate_{idx}", label_visibility="collapsed")
+                rate = st.number_input(f"Rate/Nt #{idx+1}", min_value=0.0, value=float(h.get("rate", 2500.0)), step=100.0, key=f"h_rate_{idx}_{htl_rev}", label_visibility="collapsed")
                 h["rate"] = rate
             with hc7:
                 line_cost = rooms * nts * rate
@@ -866,8 +1189,7 @@ def render_quotation_builder():
             for idx, h in enumerate(st.session_state["qb_hotels"]):
                 h["rooms"] = room_alloc["required_rooms"]
                 h["is_auto"] = True
-                if f"h_rooms_{idx}" in st.session_state:
-                    st.session_state[f"h_rooms_{idx}"] = room_alloc["required_rooms"]
+            st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
             st.success(f"Rooms re-allocated to {room_alloc['required_rooms']} room(s) based on {adults} Adults, {children} Children.")
             st.rerun()
 
@@ -931,12 +1253,13 @@ def render_quotation_builder():
             }
         ]
 
+    trf_rev = st.session_state.get("trf_rev", 0)
     for idx, t in enumerate(st.session_state["qb_transfers"]):
         with st.container():
             tc1, tc2, tc3, tc4, tc5, tc6, tc7, tc8 = st.columns([1.3, 2.4, 1.2, 0.7, 0.8, 1.1, 1.2, 0.5])
             
             with tc1:
-                t_date = st.date_input(f"Date #{idx+1}", value=t.get("date", start_date), key=f"t_date_{idx}", label_visibility="collapsed")
+                t_date = st.date_input(f"Date #{idx+1}", value=t.get("date", start_date), key=f"t_date_{idx}_{trf_rev}", label_visibility="collapsed")
                 t["date"] = t_date
                 
             with tc2:
@@ -952,9 +1275,9 @@ def render_quotation_builder():
                         cur_opt_idx = opt_idx
                         break
                         
-                sel_trf = st.selectbox(f"Pick Transfer #{idx+1}", trf_options, index=cur_opt_idx, key=f"t_master_{idx}", label_visibility="collapsed")
+                sel_trf = st.selectbox(f"Pick Transfer #{idx+1}", trf_options, index=cur_opt_idx, key=f"t_master_{idx}_{trf_rev}", label_visibility="collapsed")
                 
-                last_trf_key = f"t_last_sel_{idx}"
+                last_trf_key = f"t_last_sel_{idx}_{trf_rev}"
                 if st.session_state.get(last_trf_key) != sel_trf:
                     st.session_state[last_trf_key] = sel_trf
                     if sel_trf != "-- Custom Route Entry --":
@@ -964,29 +1287,29 @@ def render_quotation_builder():
                             t["route"] = new_route
                             t["rate"] = float(matched_trf["rate_per_vehicle"])
                             t["service_type"] = matched_trf["transfer_type"]
-                            st.session_state[f"t_route_{idx}"] = new_route
-                            st.session_state[f"t_rate_{idx}"] = float(matched_trf["rate_per_vehicle"])
+                            st.session_state[f"t_route_{idx}_{trf_rev}"] = new_route
+                            st.session_state[f"t_rate_{idx}_{trf_rev}"] = float(matched_trf["rate_per_vehicle"])
                             
-                route_text = st.text_input(f"Route #{idx+1}", value=t.get("route", "BKK Airport to Pattaya Hotel"), key=f"t_route_{idx}", label_visibility="collapsed")
+                route_text = st.text_input(f"Route #{idx+1}", value=t.get("route", "BKK Airport to Pattaya Hotel"), key=f"t_route_{idx}_{trf_rev}", label_visibility="collapsed")
                 t["route"] = route_text
                 
             with tc3:
                 cur_cat = t.get("vehicle_category", veh_alloc["category"])
                 cat_keys = list(fleet_categories.keys())
                 cat_idx = cat_keys.index(cur_cat) if cur_cat in cat_keys else 3
-                sel_cat = st.selectbox(f"Vehicle #{idx+1}", cat_keys, index=cat_idx, key=f"t_vcat_{idx}", label_visibility="collapsed")
+                sel_cat = st.selectbox(f"Vehicle #{idx+1}", cat_keys, index=cat_idx, key=f"t_vcat_{idx}_{trf_rev}", label_visibility="collapsed")
                 t["vehicle_category"] = sel_cat
                 cap_val = fleet_categories[sel_cat]
                 t["vehicle_capacity"] = cap_val
                 
             with tc4:
-                pax_val = st.number_input(f"Pax #{idx+1}", min_value=1, max_value=200, value=t.get("pax", total_pax), key=f"t_pax_{idx}", label_visibility="collapsed")
+                pax_val = st.number_input(f"Pax #{idx+1}", min_value=1, max_value=200, value=t.get("pax", total_pax), key=f"t_pax_{idx}_{trf_rev}", label_visibility="collapsed")
                 t["pax"] = pax_val
                 
             with tc5:
                 auto_vehs = math.ceil(pax_val / cap_val)
                 def_vehs = t.get("vehicles_required", auto_vehs)
-                vehs = st.number_input(f"Vehicles #{idx+1}", min_value=1, max_value=30, value=def_vehs, key=f"t_veh_{idx}", label_visibility="collapsed")
+                vehs = st.number_input(f"Vehicles #{idx+1}", min_value=1, max_value=30, value=def_vehs, key=f"t_veh_{idx}_{trf_rev}", label_visibility="collapsed")
                 if vehs != auto_vehs:
                     t["is_auto"] = False
                 t["vehicles_required"] = vehs
@@ -994,7 +1317,7 @@ def render_quotation_builder():
                     st.caption("<span style='color:#dc2626; font-size:9.5px;'>⚠️ Under-capacity</span>", unsafe_allow_html=True)
                     
             with tc6:
-                t_rate = st.number_input(f"Rate #{idx+1}", min_value=0.0, value=float(t.get("rate", 3000.0)), step=100.0, key=f"t_rate_{idx}", label_visibility="collapsed")
+                t_rate = st.number_input(f"Rate #{idx+1}", min_value=0.0, value=float(t.get("rate", 3000.0)), step=100.0, key=f"t_rate_{idx}_{trf_rev}", label_visibility="collapsed")
                 t["rate"] = t_rate
                 
             with tc7:
@@ -1034,10 +1357,7 @@ def render_quotation_builder():
                 t["vehicle_capacity"] = veh_alloc["capacity"]
                 t["vehicles_required"] = veh_alloc["required_vehicles"]
                 t["is_auto"] = True
-                if f"t_vcat_{idx}" in st.session_state:
-                    st.session_state[f"t_vcat_{idx}"] = veh_alloc["category"]
-                if f"t_veh_{idx}" in st.session_state:
-                    st.session_state[f"t_veh_{idx}"] = veh_alloc["required_vehicles"]
+            st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
             st.success(f"Optimized to {veh_alloc['required_vehicles']} &times; {veh_alloc['vehicle_name']} ({veh_alloc['category']}, Cap: {veh_alloc['capacity']} pax).")
             st.rerun()
 
@@ -1084,12 +1404,13 @@ def render_quotation_builder():
             }
         ]
 
+    sgt_rev = st.session_state.get("sgt_rev", 0)
     for idx, s in enumerate(st.session_state["qb_sightseeing"]):
         with st.container():
             sc1, sc2, sc3, sc4, sc5, sc6, sc7, sc8 = st.columns([1.2, 2.3, 1.1, 1.4, 1.2, 1.0, 1.3, 0.5])
             
             with sc1:
-                s_date = st.date_input(f"Date #{idx+1}", value=s.get("date", start_date + timedelta(days=1)), key=f"s_date_{idx}", label_visibility="collapsed")
+                s_date = st.date_input(f"Date #{idx+1}", value=s.get("date", start_date + timedelta(days=1)), key=f"s_date_{idx}_{sgt_rev}", label_visibility="collapsed")
                 s["date"] = s_date
                 
             with sc2:
@@ -1105,9 +1426,9 @@ def render_quotation_builder():
                         cur_opt_idx = opt_idx
                         break
                         
-                sel_sgt = st.selectbox(f"Pick Tour #{idx+1}", sgt_options, index=cur_opt_idx, key=f"s_master_{idx}", label_visibility="collapsed")
+                sel_sgt = st.selectbox(f"Pick Tour #{idx+1}", sgt_options, index=cur_opt_idx, key=f"s_master_{idx}_{sgt_rev}", label_visibility="collapsed")
                 
-                last_sgt_key = f"s_last_sel_{idx}"
+                last_sgt_key = f"s_last_sel_{idx}_{sgt_rev}"
                 if st.session_state.get(last_sgt_key) != sel_sgt:
                     st.session_state[last_sgt_key] = sel_sgt
                     if sel_sgt != "-- Custom Tour Entry --":
@@ -1122,12 +1443,12 @@ def render_quotation_builder():
                             s["infant_rate"] = float(matched_sgt.get("infant_rate", 0.0))
                             s["vehicle_rate"] = float(matched_sgt.get("vehicle_rate", 0.0))
                             
-                            st.session_state[f"s_name_{idx}"] = matched_sgt["attraction_name"]
-                            st.session_state[f"s_ar_{idx}"] = float(matched_sgt.get("adult_rate", 800.0))
-                            st.session_state[f"s_cr_{idx}"] = float(matched_sgt.get("child_rate", 400.0))
-                            st.session_state[f"s_vr_{idx}"] = float(matched_sgt.get("vehicle_rate", 0.0))
+                            st.session_state[f"s_name_{idx}_{sgt_rev}"] = matched_sgt["attraction_name"]
+                            st.session_state[f"s_ar_{idx}_{sgt_rev}"] = float(matched_sgt.get("adult_rate", 800.0))
+                            st.session_state[f"s_cr_{idx}_{sgt_rev}"] = float(matched_sgt.get("child_rate", 400.0))
+                            st.session_state[f"s_vr_{idx}_{sgt_rev}"] = float(matched_sgt.get("vehicle_rate", 0.0))
                             
-                tour_name = st.text_input(f"Tour Name #{idx+1}", value=s.get("attraction_name", "Coral Island Speedboat Tour"), key=f"s_name_{idx}", label_visibility="collapsed")
+                tour_name = st.text_input(f"Tour Name #{idx+1}", value=s.get("attraction_name", "Coral Island Speedboat Tour"), key=f"s_name_{idx}_{sgt_rev}", label_visibility="collapsed")
                 s["attraction_name"] = tour_name
                 
             with sc3:
@@ -1135,7 +1456,7 @@ def render_quotation_builder():
                     f"Basis #{idx+1}",
                     ["Per Person", "Per Vehicle", "Combined (Tickets + Vehicle)"],
                     index=0 if s.get("rate_basis") == "Per Person" else (1 if s.get("rate_basis") == "Per Vehicle" else 2),
-                    key=f"s_basis_{idx}",
+                    key=f"s_basis_{idx}_{sgt_rev}",
                     label_visibility="collapsed"
                 )
                 s["rate_basis"] = basis
@@ -1143,26 +1464,26 @@ def render_quotation_builder():
             with sc4:
                 sq1, sq2 = st.columns(2)
                 with sq1:
-                    a_q = st.number_input(f"Adults #{idx+1}", min_value=0, max_value=200, value=s.get("adult_qty", adults), key=f"s_aq_{idx}")
+                    a_q = st.number_input(f"Adults #{idx+1}", min_value=0, max_value=200, value=s.get("adult_qty", adults), key=f"s_aq_{idx}_{sgt_rev}")
                     s["adult_qty"] = a_q
                 with sq2:
-                    c_q = st.number_input(f"Kids #{idx+1}", min_value=0, max_value=50, value=s.get("child_qty", children), key=f"s_cq_{idx}")
+                    c_q = st.number_input(f"Kids #{idx+1}", min_value=0, max_value=50, value=s.get("child_qty", children), key=f"s_cq_{idx}_{sgt_rev}")
                     s["child_qty"] = c_q
                     
             with sc5:
                 sr1, sr2 = st.columns(2)
                 with sr1:
-                    a_r = st.number_input(f"Adult Rate #{idx+1}", min_value=0.0, value=float(s.get("adult_rate", 800.0)), step=50.0, key=f"s_ar_{idx}")
+                    a_r = st.number_input(f"Adult Rate #{idx+1}", min_value=0.0, value=float(s.get("adult_rate", 800.0)), step=50.0, key=f"s_ar_{idx}_{sgt_rev}")
                     s["adult_rate"] = a_r
                 with sr2:
-                    c_r = st.number_input(f"Child Rate #{idx+1}", min_value=0.0, value=float(s.get("child_rate", 400.0)), step=50.0, key=f"s_cr_{idx}")
+                    c_r = st.number_input(f"Child Rate #{idx+1}", min_value=0.0, value=float(s.get("child_rate", 400.0)), step=50.0, key=f"s_cr_{idx}_{sgt_rev}")
                     s["child_rate"] = c_r
                     
             with sc6:
-                v_r = st.number_input(f"Veh Rate #{idx+1}", min_value=0.0, value=float(s.get("vehicle_rate", 0.0)), step=100.0, key=f"s_vr_{idx}")
+                v_r = st.number_input(f"Veh Rate #{idx+1}", min_value=0.0, value=float(s.get("vehicle_rate", 0.0)), step=100.0, key=f"s_vr_{idx}_{sgt_rev}")
                 s["vehicle_rate"] = v_r
                 if v_r > 0 or basis != "Per Person":
-                    v_cnt = math.ceil(total_pax / 9)
+                    v_cnt = max(1, math.ceil(total_pax / s.get("vehicle_capacity", 9)))
                     s["vehicles_required"] = v_cnt
                 else:
                     s["vehicles_required"] = 0
@@ -1173,11 +1494,12 @@ def render_quotation_builder():
                 
                 if basis == "Per Vehicle":
                     line_total = transport_cost
-                elif basis == "Combined (Tickets + Vehicle)":
+                elif basis == "Combined (Tickets + Vehicle)" or v_r > 0:
                     line_total = ticket_cost + transport_cost
                 else:
                     line_total = ticket_cost
                     
+                s["total_amount"] = line_total
                 badge = "<span style='background:#dbeafe; color:#1e40af; font-size:9px; padding:2px 5px; border-radius:3px;'>AUTO</span>" if s.get("is_auto", True) else "<span style='background:#fef3c7; color:#92400e; font-size:9px; padding:2px 5px; border-radius:3px;'>MANUAL</span>"
                 st.markdown(f"<div style='padding-top: 24px; font-weight: 700; color: #0b3c5d;'>฿ {line_total:,.2f} {badge}</div>", unsafe_allow_html=True)
                 
@@ -1318,6 +1640,7 @@ def render_quotation_builder():
         "agent_id": selected_agent_dict["agent_id"] if selected_agent_dict else "DIRECT",
         "agent_name": selected_agent_dict["company_name"] if selected_agent_dict else "Direct Partner",
         "destination": sel_dest,
+        "destinations": st.session_state.get("qb_destinations", []),
         "currency": currency,
         "issuing_office": issuing_office,
         "company_snapshot": office_snapshot,
@@ -1388,14 +1711,15 @@ def render_quotation_builder():
     act_col1, act_col2, act_col3, act_col4 = st.columns([1.6, 2.0, 2.0, 1.2])
     
     with act_col1:
+        safe_payload = make_json_safe(payload)
         if is_edit_mode:
             if st.button("💾 Update Quotation", type="primary", use_container_width=True):
-                database.update_existing_quotation(edit_qid, payload, calc, modified_by="Admin")
+                database.update_existing_quotation(edit_qid, safe_payload, calc, modified_by="Admin")
                 st.success(f"✅ Quotation {edit_qid} updated successfully!")
                 st.session_state["last_saved_quote_id"] = edit_qid
         else:
             if st.button("💾 Save Quotation", type="primary", use_container_width=True):
-                saved_id = database.save_quotation(payload, calc, status="Draft")
+                saved_id = database.save_quotation(safe_payload, calc, status="Draft")
                 st.success(f"✅ Quotation saved successfully! ID: **{saved_id}**")
                 st.session_state["last_saved_quote_id"] = saved_id
                 
