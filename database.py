@@ -571,6 +571,7 @@ def seed_initial_data(conn):
                 ("COMPANY_TAX_ID", "0105566012345"),
                 ("DEFAULT_CURRENCY", "THB"),
                 ("DEFAULT_MARKUP", "20.0"),
+                ("DEFAULT_ISSUING_OFFICE", "Thailand Office (Pattaya)"),
                 ("BANK_NAME", ""),
                 ("ACCOUNT_NAME", ""),
                 ("ACCOUNT_NO_THB", ""),

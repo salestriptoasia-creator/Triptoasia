@@ -584,22 +584,24 @@ def generate_day_wise_itinerary(destination, start_date, return_date, hotels=Non
         dest_main = destination.split("&")[0].strip() if destination else "Thailand"
         dest_secondary = destination.split("&")[-1].strip() if destination else "Thailand"
         
+        # Determine current day city based on active hotel or destination
+        cur_city = active_hotel.get("destination") if active_hotel and active_hotel.get("destination") else (dest_main if day_num <= max(1, days // 2) else dest_secondary)
+        h_name = active_hotel.get("hotel_name", f"{cur_city} Hotel") if active_hotel else f"{cur_city} Hotel"
+
         if day_num == 1:
             # Arrival Day
-            trf_route = day_transfers[0].get("route", f"Airport to {dest_main} Hotel") if day_transfers else f"Airport to {dest_main} Hotel"
-            h_name = active_hotel.get("hotel_name", f"{dest_main} Hotel") if active_hotel else f"{dest_main} Hotel"
+            trf_route = day_transfers[0].get("route", f"Airport to {cur_city} Hotel") if day_transfers else f"Airport to {cur_city} Hotel"
             meal_p = active_hotel.get("meal_plan", "Dinner at leisure") if active_hotel else "Dinner at leisure"
             
-            title = f"Day 1: Arrival in Thailand & Transfer to {dest_main}"
+            title = f"Day 1: Arrival in Thailand & Transfer to {cur_city}"
             desc = f"Arrival at airport. Meet and greet with TriptoAsia concierge representative. Private transfer ({trf_route}). Hotel check-in at {h_name}. Evening at leisure."
             activities = ["Airport Meet & Greet", f"Private Transfer: {trf_route}", f"Hotel Check-in: {h_name}", "Evening at Leisure"]
             meals = ["Independent / Leisure"]
             if active_hotel:
-                overnight = f"Overnight stay at {h_name} ({dest_main})."
+                overnight = f"Overnight stay at {h_name} ({cur_city})."
         elif day_num == days:
             # Departure Day
             trf_route = day_transfers[0].get("route", f"Hotel to Airport") if day_transfers else f"Hotel to Airport Transfer"
-            h_name = active_hotel.get("hotel_name", "hotel") if active_hotel else "hotel"
             title = f"Day {day_num}: Hotel Checkout & Airport Departure"
             desc = f"Breakfast at the hotel. Complete check-out formalities. Private transfer ({trf_route}) to airport. Board scheduled flight with unforgettable memories."
             activities = ["Breakfast at Hotel", "Hotel Check-out Formalities", f"Private Transfer: {trf_route}", "Departure Flight Check-in"]
@@ -607,7 +609,6 @@ def generate_day_wise_itinerary(destination, start_date, return_date, hotels=Non
             overnight = "Departure Flight (No overnight stay)"
         else:
             # Intermediate Days (Sightseeing / Inter-hotel Transfers / Leisure)
-            h_name = active_hotel.get("hotel_name", f"{dest_secondary} Hotel") if active_hotel else f"{dest_secondary} Hotel"
             meal_p = active_hotel.get("meal_plan", "Breakfast") if active_hotel else "Breakfast"
             meals.append(meal_p)
             
@@ -616,22 +617,22 @@ def generate_day_wise_itinerary(destination, start_date, return_date, hotels=Non
                 title = f"Day {day_num}: {' & '.join(tour_titles)}"
                 tour_lines = []
                 for t in day_tours:
-                    v_info = f" with private vehicle" if t.get("vehicle_rate", 0) > 0 or "VEHICLE" in str(t.get("rate_basis", "")).upper() else ""
+                    v_info = " with private vehicle" if t.get("vehicle_rate", 0) > 0 or "VEHICLE" in str(t.get("rate_basis", "")).upper() else ""
                     tour_lines.append(f"{t.get('attraction_name')}{v_info}")
                 desc = f"Breakfast at hotel. Proceed for {', '.join(tour_lines)}. Experience top highlights, scenic landscapes, and admissions. Return to hotel in evening."
                 activities = ["Breakfast at Hotel"] + tour_lines + ["Return to Hotel", "Evening Free for Leisure"]
             elif day_transfers:
                 trf_route = day_transfers[0].get("route", "Inter-city transfer")
                 title = f"Day {day_num}: Inter-City Transfer ({trf_route})"
-                desc = f"Breakfast at hotel. Check-out and proceed with private transfer ({trf_route}). Arrive at destination and check-in to {h_name}. Evening at leisure."
+                desc = f"Breakfast at hotel. Check-out and proceed with private transfer ({trf_route}). Arrive in {cur_city} and check-in to {h_name}. Evening at leisure."
                 activities = ["Breakfast at Hotel", f"Private Transfer: {trf_route}", f"Hotel Check-in: {h_name}", "Evening Leisure"]
             else:
-                title = f"Day {day_num}: Leisure & Exploration in {dest_secondary}"
-                desc = f"Breakfast at hotel. Day free at leisure for shopping, beach activities, or personal sightseeing. Relax and enjoy the resort amenities."
-                activities = ["Breakfast at Hotel", "Free Day for Shopping / Beach / Leisure", "Evening at Leisure"]
+                title = f"Day {day_num}: Leisure & Exploration in {cur_city}"
+                desc = f"Breakfast at hotel. Day free at leisure for shopping, beach activities, or personal sightseeing in {cur_city}. Relax and enjoy the resort amenities."
+                activities = ["Breakfast at Hotel", f"Free Day for Shopping / Beach / Leisure in {cur_city}", "Evening at Leisure"]
                 
             if active_hotel:
-                overnight = f"Overnight stay at {h_name}."
+                overnight = f"Overnight stay at {h_name} ({cur_city})."
                 
         itinerary_days.append({
             "day_number": day_num,

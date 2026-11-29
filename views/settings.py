@@ -398,7 +398,7 @@ def render_settings():
     # =========================================================================
     with tab_thai_bnk:
         st.markdown("### 🏦 Thailand Bank Account Management")
-        st.caption("Retain Kasikornbank account and maintain THB, USD, and International Wire Remittance coordinates.")
+        st.caption("Configure multi-currency THB, USD, and International Wire Remittance bank accounts for Thailand inbound operations.")
         
         th_banks = database.get_bank_accounts("Thailand")
         for b in th_banks:
@@ -605,7 +605,7 @@ def render_settings():
             st.markdown("#### Document Issuance Rules")
             d_office = st.selectbox(
                 "Default Document Issuing Office",
-                ["Thailand Office (Bangkok)", "India Office (Rajkot, Gujarat)"],
+                ["Thailand Office (Pattaya)", "India Office (Rajkot, Gujarat)"],
                 index=0 if "Thailand" in settings.get("DEFAULT_ISSUING_OFFICE", "Thailand") else 1
             )
             st.info("""

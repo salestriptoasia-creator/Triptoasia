@@ -44,6 +44,8 @@ def init_builder_state():
         st.session_state["trf_rev"] = 0
     if "sgt_rev" not in st.session_state:
         st.session_state["sgt_rev"] = 0
+    if "itin_rev" not in st.session_state:
+        st.session_state["itin_rev"] = 0
         
     if "qb_start_date" not in st.session_state:
         st.session_state["qb_start_date"] = default_start
@@ -238,7 +240,25 @@ def on_mc_nights_change(d_idx):
         sync_multi_city_schedule()
         sync_dates_and_pax()
 
-def sync_dates_and_pax(refresh_rates=True):
+def regenerate_current_itinerary(force=False):
+    """Regenerates day-wise tour itinerary dynamically matching entered services."""
+    s_date = st.session_state.get("qb_start_date")
+    e_date = st.session_state.get("qb_end_date")
+    sel_dest = st.session_state.get("qb_destination", "Bangkok & Pattaya")
+    if s_date and e_date:
+        st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
+            destination=sel_dest,
+            start_date=s_date,
+            return_date=e_date,
+            hotels=st.session_state.get("qb_hotels", []),
+            transfers=st.session_state.get("qb_transfers", []),
+            sightseeing=st.session_state.get("qb_sightseeing", [])
+        )
+        st.session_state["itin_rev"] = st.session_state.get("itin_rev", 0) + 1
+        if force:
+            st.session_state["qb_itinerary_edited"] = False
+
+def sync_dates_and_pax(refresh_rates=True, force_refresh_itinerary=False):
     """Reactive synchronization triggered whenever dates, multi-city nights, or guest counts change."""
     if "qb_destinations" in st.session_state and st.session_state["qb_destinations"]:
         sync_multi_city_schedule()
@@ -345,16 +365,13 @@ def sync_dates_and_pax(refresh_rates=True):
                 if "vehicle_rate" in m: s["vehicle_rate"] = float(m["vehicle_rate"])
     st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
 
-    # 4. Regenerate Itinerary if not manually edited
-    if not st.session_state.get("qb_itinerary_edited", False):
-        st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
-            destination=st.session_state.get("qb_destination", "Bangkok & Pattaya"),
-            start_date=s_date,
-            return_date=e_date,
-            hotels=st.session_state.get("qb_hotels", []),
-            transfers=st.session_state.get("qb_transfers", []),
-            sightseeing=st.session_state.get("qb_sightseeing", [])
-        )
+    # 4. Regenerate Itinerary if day count changed, forced, or not manually edited
+    cur_itin = st.session_state.get("qb_itinerary_days", [])
+    if (not cur_itin 
+        or len(cur_itin) != days 
+        or force_refresh_itinerary 
+        or not st.session_state.get("qb_itinerary_edited", False)):
+        regenerate_current_itinerary(force=force_refresh_itinerary)
 
 def load_quotation_into_builder(quote_record):
     """Loads a saved quotation dictionary into active session state for editing or revision."""
@@ -452,6 +469,7 @@ def load_quotation_into_builder(quote_record):
     st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
     st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
     st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
+    st.session_state["itin_rev"] = st.session_state.get("itin_rev", 0) + 1
     st.session_state["input_adults"] = st.session_state["qb_adults"]
     st.session_state["input_children"] = st.session_state["qb_children"]
     st.session_state["input_infants"] = st.session_state["qb_infants"]
@@ -967,6 +985,7 @@ def render_quotation_builder():
                     })
                 st.session_state["qb_hotels"] = new_hotels
                 st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
+                regenerate_current_itinerary(force=True)
                 st.success(f"✅ Created {len(new_hotels)} hotels aligned with multi-city schedule!")
                 st.rerun()
 
@@ -1020,6 +1039,7 @@ def render_quotation_builder():
                 })
                 st.session_state["qb_transfers"] = new_transfers
                 st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
+                regenerate_current_itinerary(force=True)
                 st.success(f"✅ Generated {len(new_transfers)} transfer routes including inter-city!")
                 st.rerun()
 
@@ -1065,13 +1085,14 @@ def render_quotation_builder():
             st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
             st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
             st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
+            st.session_state["itin_rev"] = st.session_state.get("itin_rev", 0) + 1
             st.success(f"✅ All services auto-allocated for {adults} Adults, {children} Children ({days} Days / {nights} Nights)!")
             st.rerun()
             
     with btn_bar2:
         if st.button("🔄 Sync Dates, Quantities & Rates from Master", use_container_width=True):
-            sync_dates_and_pax(refresh_rates=True)
-            st.success("✅ Dates, allocations, and master rates synchronized!")
+            sync_dates_and_pax(refresh_rates=True, force_refresh_itinerary=True)
+            st.success("✅ Dates, allocations, master rates, and itinerary synchronized!")
             st.rerun()
             
     with btn_bar3:
@@ -1202,6 +1223,9 @@ def render_quotation_builder():
                     
     for idx in sorted(h_to_delete, reverse=True):
         st.session_state["qb_hotels"].pop(idx)
+    if h_to_delete:
+        regenerate_current_itinerary(force=True)
+        st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
         st.rerun()
         
     h_btn_c1, h_btn_c2 = st.columns([1.5, 2.5])
@@ -1220,6 +1244,8 @@ def render_quotation_builder():
                 "currency": "THB",
                 "is_auto": True
             })
+            regenerate_current_itinerary(force=True)
+            st.session_state["htl_rev"] = st.session_state.get("htl_rev", 0) + 1
             st.rerun()
     with h_btn_c2:
         if st.button("⚡ Auto-Allocate Room Quantities", key="btn_auto_rooms"):
@@ -1368,6 +1394,9 @@ def render_quotation_builder():
                     
     for idx in sorted(t_to_delete, reverse=True):
         st.session_state["qb_transfers"].pop(idx)
+    if t_to_delete:
+        regenerate_current_itinerary(force=True)
+        st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
         st.rerun()
         
     t_btn_c1, t_btn_c2 = st.columns([1.5, 2.5])
@@ -1386,6 +1415,8 @@ def render_quotation_builder():
                 "currency": "THB",
                 "is_auto": True
             })
+            regenerate_current_itinerary(force=True)
+            st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
             st.rerun()
     with t_btn_c2:
         if st.button("⚡ Optimize Fleet to Lowest Cost", key="btn_opt_fleet"):
@@ -1527,6 +1558,9 @@ def render_quotation_builder():
                         
     for idx in sorted(s_to_delete, reverse=True):
         st.session_state["qb_sightseeing"].pop(idx)
+    if s_to_delete:
+        regenerate_current_itinerary(force=True)
+        st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
         st.rerun()
         
     s_btn_c1, s_btn_c2 = st.columns([1.6, 2.4])
@@ -1552,11 +1586,15 @@ def render_quotation_builder():
                 "currency": "THB",
                 "is_auto": True
             })
+            regenerate_current_itinerary(force=True)
+            st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
             st.rerun()
     with s_btn_c2:
         if st.session_state.get("qb_sightseeing"):
             if st.button("🗑️ Clear All Tours (Hotel & Transfer Only)", key="btn_clear_all_tours", help="Remove all sightseeing tours if client only needs Hotel and Transfers"):
                 st.session_state["qb_sightseeing"] = []
+                regenerate_current_itinerary(force=True)
+                st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
                 st.rerun()
 
     # =========================================================================
@@ -1565,46 +1603,24 @@ def render_quotation_builder():
     st.markdown("### 🗺️ 5. Day-Wise Tour Itinerary & Program")
     st.caption("Dynamically generated from actual entered services (Hotels, Transfers, Sightseeing). Supports manual overrides with edit preservation.")
 
-    if not st.session_state.get("qb_itinerary_days"):
-        st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
-            destination=sel_dest,
-            start_date=start_date,
-            return_date=end_date,
-            hotels=st.session_state["qb_hotels"],
-            transfers=st.session_state["qb_transfers"],
-            sightseeing=st.session_state["qb_sightseeing"]
-        )
-        st.session_state["qb_itinerary_edited"] = False
+    cur_itin = st.session_state.get("qb_itinerary_days", [])
+    if not cur_itin or len(cur_itin) != days:
+        regenerate_current_itinerary(force=True)
 
     itin_col1, itin_col2 = st.columns([2.0, 2.0])
     with itin_col1:
         if st.button("⚡ Generate Itinerary from Services", use_container_width=True):
-            st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
-                destination=sel_dest,
-                start_date=start_date,
-                return_date=end_date,
-                hotels=st.session_state["qb_hotels"],
-                transfers=st.session_state["qb_transfers"],
-                sightseeing=st.session_state["qb_sightseeing"]
-            )
-            st.session_state["qb_itinerary_edited"] = False
+            regenerate_current_itinerary(force=True)
             st.success("✅ Itinerary regenerated from entered services!")
             st.rerun()
             
     with itin_col2:
         if st.button("↩️ Reset to Automatic", use_container_width=True):
-            st.session_state["qb_itinerary_days"] = models.generate_day_wise_itinerary(
-                destination=sel_dest,
-                start_date=start_date,
-                return_date=end_date,
-                hotels=st.session_state["qb_hotels"],
-                transfers=st.session_state["qb_transfers"],
-                sightseeing=st.session_state["qb_sightseeing"]
-            )
-            st.session_state["qb_itinerary_edited"] = False
+            regenerate_current_itinerary(force=True)
             st.success("✅ Itinerary reset to default auto-generated program.")
             st.rerun()
 
+    itin_rev = st.session_state.get("itin_rev", 0)
     with st.expander("Preview & Edit Complete Day-by-Day Program Schedule", expanded=True):
         for d_idx, day_item in enumerate(st.session_state["qb_itinerary_days"]):
             st.markdown(f"""
@@ -1618,7 +1634,7 @@ def render_quotation_builder():
                 new_title = st.text_input(
                     f"Day {day_item.get('day_number', d_idx+1)} Title",
                     value=day_item.get("title", ""),
-                    key=f"itin_title_{d_idx}"
+                    key=f"itin_title_{d_idx}_{itin_rev}"
                 )
                 if new_title != day_item.get("title"):
                     day_item["title"] = new_title
@@ -1633,7 +1649,7 @@ def render_quotation_builder():
                     f"Day {day_item.get('day_number', d_idx+1)} Description",
                     value=day_item.get("description", ""),
                     height=70,
-                    key=f"itin_desc_{d_idx}"
+                    key=f"itin_desc_{d_idx}_{itin_rev}"
                 )
                 if new_desc != day_item.get("description"):
                     day_item["description"] = new_desc
@@ -1785,7 +1801,7 @@ def render_quotation_builder():
             st.session_state["qb_itinerary_days"] = []
             # Clear all item widget keys
             for k in list(st.session_state.keys()):
-                if k.startswith(("h_", "t_", "s_")):
+                if k.startswith(("h_", "t_", "s_", "itin_")):
                     del st.session_state[k]
             init_builder_state()
             st.rerun()
