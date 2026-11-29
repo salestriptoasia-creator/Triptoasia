@@ -1,0 +1,209 @@
+"""
+TRIPTOASIA DMC - MANAGEMENT & QUOTATION SYSTEM
+Streamlit Web Application
+Version: 2.0.0
+"""
+
+import streamlit as st
+import os
+import database
+from views.dashboard import render_dashboard
+from views.quotation_builder import render_quotation_builder
+from views.quotations_history import render_quotations_history
+from views.master_manager import render_master_manager
+from views.settings import render_settings
+
+# Configure Streamlit Page
+st.set_page_config(
+    page_title="TriptoAsia DMC • Quotation & Rate Management",
+    page_icon="🌴",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# Custom High-Contrast Styling
+st.markdown("""
+    <style>
+        /* Main background & base typography */
+        .main, .stApp {
+            background-color: #f8fafc !important;
+            color: #0f172a !important;
+        }
+
+        /* ----------------------------------------------------
+           1. SIDEBAR HIGH-CONTRAST VISIBILITY FIX
+           ---------------------------------------------------- */
+        section[data-testid="stSidebar"] {
+            background-color: #0b3c5d !important;
+        }
+        section[data-testid="stSidebar"] * {
+            color: #ffffff;
+        }
+
+        /* Radio Options Text in Sidebar (Maximum Readability) */
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label {
+            background: rgba(255, 255, 255, 0.08) !important;
+            border: 1px solid rgba(255, 255, 255, 0.15) !important;
+            border-radius: 8px !important;
+            padding: 8px 14px !important;
+            margin-bottom: 6px !important;
+            cursor: pointer !important;
+            transition: all 0.2s ease !important;
+        }
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label:hover {
+            background: rgba(255, 255, 255, 0.18) !important;
+            border-color: #d9b310 !important;
+        }
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label p,
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label span,
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label div {
+            color: #ffffff !important;
+            font-size: 13.5px !important;
+            font-weight: 600 !important;
+        }
+        /* Active / Selected Radio item */
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label:has(input:checked) {
+            background: rgba(217, 179, 16, 0.25) !important;
+            border: 1.5px solid #d9b310 !important;
+        }
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label:has(input:checked) p,
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] label:has(input:checked) span {
+            color: #fde047 !important;
+            font-weight: 700 !important;
+        }
+        /* Radio circle color */
+        section[data-testid="stSidebar"] div[data-testid="stRadio"] input[type="radio"] {
+            accent-color: #d9b310 !important;
+        }
+
+        /* ----------------------------------------------------
+           2. MAIN AREA INPUTS & COMPONENTS CONTRAST
+           ---------------------------------------------------- */
+        /* Text inputs, selectboxes, date pickers, number inputs */
+        div[data-baseweb="input"] input,
+        div[data-baseweb="select"] div,
+        div[data-baseweb="base-input"] input {
+            background-color: #ffffff !important;
+            color: #0f172a !important;
+            font-weight: 500 !important;
+        }
+        div[data-baseweb="select"] span {
+            color: #0f172a !important;
+        }
+        
+        /* Buttons */
+        .stButton > button {
+            border-radius: 6px !important;
+            font-weight: 600 !important;
+            border: 1px solid #cbd5e1 !important;
+            background-color: #ffffff !important;
+            color: #0b3c5d !important;
+            transition: all 0.15s ease !important;
+        }
+        .stButton > button:hover {
+            border-color: #0b3c5d !important;
+            background-color: #f1f5f9 !important;
+            color: #0b3c5d !important;
+        }
+        
+        /* Primary button */
+        button[kind="primary"] {
+            background-color: #0b3c5d !important;
+            border-color: #0b3c5d !important;
+            color: #ffffff !important;
+        }
+        button[kind="primary"]:hover {
+            background-color: #13537e !important;
+            border-color: #13537e !important;
+            color: #ffffff !important;
+        }
+
+        /* Card container */
+        .metric-card {
+            background-color: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 14px 18px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+    </style>
+""", unsafe_allow_html=True)
+
+def main():
+    # Sidebar Logo & Branding
+    logo_path = os.path.join(os.path.dirname(__file__), "assets", "logo.png")
+    if os.path.exists(logo_path):
+        st.sidebar.markdown("""
+            <div style="background: #ffffff; border-radius: 8px; padding: 12px 14px; text-align: center; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);">
+        """, unsafe_allow_html=True)
+        st.sidebar.image(logo_path, use_container_width=True)
+        st.sidebar.markdown("""
+                <div style="font-size: 10px; font-weight: 700; color: #0b3c5d; letter-spacing: 0.5px; margin-top: 4px; text-transform: uppercase;">
+                    Thailand Inbound Specialist
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.sidebar.markdown("""
+            <div style="text-align: center; padding: 10px 0 16px 0;">
+                <div style="font-size: 26px;">🌴</div>
+                <div style="font-size: 18px; font-weight: 800; color: #ffffff; letter-spacing: 0.5px;">TRIPTOASIA DMC</div>
+                <div style="font-size: 10px; font-weight: 700; color: #d9b310; text-transform: uppercase;">Thailand Inbound Specialist</div>
+            </div>
+        """, unsafe_allow_html=True)
+    
+    st.sidebar.markdown("---")
+    
+    # Navigation
+    menu_options = [
+        "📊 Executive Dashboard",
+        "📝 Create Quotation",
+        "📋 Quotations & Bookings",
+        "🗂️ 10 Master Sheets & Rates",
+        "⚙️ Settings & Bank Details"
+    ]
+    
+    if "main_nav_page" not in st.session_state or st.session_state["main_nav_page"] not in menu_options:
+        st.session_state["main_nav_page"] = "📝 Create Quotation"
+        
+    selected_page = st.sidebar.radio(
+        "Navigation Menu",
+        menu_options,
+        index=menu_options.index(st.session_state["main_nav_page"]),
+        key="main_nav_page"
+    )
+    
+    st.sidebar.markdown("---")
+    
+    # Sidebar Info Card
+    st.sidebar.markdown("""
+        <div style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22); border-radius: 8px; padding: 12px; font-size: 11.5px; color: #ffffff;">
+            <div style="font-weight: 700; color: #fde047; margin-bottom: 5px; font-size: 11px;">4 PRICING METHODS ACTIVE:</div>
+            <div style="margin-bottom: 2px;">&bull; <b>Hotel:</b> Per Room / Night</div>
+            <div style="margin-bottom: 2px;">&bull; <b>Transfer:</b> Per Vehicle (Ceil Pax)</div>
+            <div style="margin-bottom: 2px;">&bull; <b>Tour (Pax):</b> Adult/Child/Infant</div>
+            <div>&bull; <b>Tour (Veh):</b> Charter Boat/Van</div>
+        </div>
+    """, unsafe_allow_html=True)
+    
+    st.sidebar.markdown("""
+        <div style="font-size: 11px; color: #cbd5e1; text-align: center; margin-top: 25px;">
+            <b style="color: #ffffff;">TriptoAsia DMC Co., Ltd.</b> &bull; Bangkok<br>
+            Version 2.0.0 &bull; Local & Web Deployment
+        </div>
+    """, unsafe_allow_html=True)
+
+    # Route to Selected View
+    if selected_page == "📊 Executive Dashboard":
+        render_dashboard()
+    elif selected_page == "📝 Create Quotation":
+        render_quotation_builder()
+    elif selected_page == "📋 Quotations & Bookings":
+        render_quotations_history()
+    elif selected_page == "🗂️ 10 Master Sheets & Rates":
+        render_master_manager()
+    elif selected_page == "⚙️ Settings & Bank Details":
+        render_settings()
+
+if __name__ == "__main__":
+    main()

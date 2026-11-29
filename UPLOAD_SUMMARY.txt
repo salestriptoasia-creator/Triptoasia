@@ -1,0 +1,41 @@
+﻿============================================================================
+  TRIPTOASIA DMC - GITHUB UPLOAD PACKAGE SUMMARY
+============================================================================
+
+Export Date & Time:        29-11-2026 11:24:13
+Source Project Folder:     E:\0 Prexa\QUICK TRIPTOASIA
+Destination Upload Folder: E:\0 Prexa\QUICK TRIPTOASIA\GITHUB_UPLOAD
+Target GitHub Repo:        https://github.com/salestriptoasia-creator/Triptoasia
+Target Branch:             main
+
+----------------------------------------------------------------------------
+FILE METRICS:
+----------------------------------------------------------------------------
+Total Files Prepared:      42
+Total Directories:         8
+Total Uncompressed Size:   0.81 MB (824.9 KB)
+
+----------------------------------------------------------------------------
+SECURITY & EXCLUSIONS APPLIED:
+----------------------------------------------------------------------------
+[EXCLUDED] SQLite Production Databases (*.db, *.sqlite, *.sqlite3)
+[EXCLUDED] Sensitive Secrets (.env, .streamlit/secrets.toml)
+[EXCLUDED] Personal Access Tokens, API Keys & Credentials
+[EXCLUDED] Python Cache (__pycache__, *.pyc, *.pyo)
+[EXCLUDED] Virtual Environments (.venv, venv, env)
+[EXCLUDED] Local Session, Browser Evidence & Temporary Logs (*.log, *.tmp)
+[INCLUDED] Safe Configuration Template (.streamlit/secrets.toml.example)
+[INCLUDED] Complete Application Source Code, Views, Models, Assets & Docs
+
+----------------------------------------------------------------------------
+MANUAL GITHUB UPLOAD INSTRUCTIONS:
+----------------------------------------------------------------------------
+1. Open: https://github.com/salestriptoasia-creator/Triptoasia
+2. Click "Add file" -> "Upload files" (on the main branch).
+3. Open the local GITHUB_UPLOAD folder.
+4. Select all files and folders inside GITHUB_UPLOAD and drag them to GitHub.
+5. Enter commit message: "Update TriptoAsia DMC Application".
+6. Click "Commit changes".
+
+Export Status: SUCCESS
+============================================================================

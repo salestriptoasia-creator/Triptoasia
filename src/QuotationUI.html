@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 12px;
+      background: #f8fafc;
+      color: #1e293b;
+      font-size: 13px;
+    }
+    .table-responsive {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin-top: 6px;
+    }
+    h2 {
+      margin-top: 0;
+      color: #0b3c5d;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 8px;
+    }
+    .badge {
+      background: #d9b310;
+      color: #fff;
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 12px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .section-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0b3c5d;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .col {
+      flex: 1;
+      min-width: 130px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+      margin-bottom: 4px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #1e293b;
+      outline: none;
+      transition: border 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: #328cc1;
+      box-shadow: 0 0 0 2px rgba(50, 140, 193, 0.15);
+    }
+    .btn {
+      background: #0b3c5d;
+      color: #fff;
+      border: none;
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: #13537e; }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .btn-danger {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 4px 8px;
+      font-size: 11px;
+    }
+    .btn-danger:hover { background: #fecaca; }
+    .btn-success {
+      background: #10b981;
+      color: #fff;
+    }
+    .btn-success:hover { background: #059669; }
+    table.builder-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 12px;
+    }
+    table.builder-table th {
+      background: #f1f5f9;
+      color: #475569;
+      font-weight: 600;
+      padding: 6px 8px;
+      text-align: left;
+      font-size: 11px;
+      border: 1px solid #e2e8f0;
+    }
+    table.builder-table td {
+      padding: 6px 8px;
+      border: 1px solid #e2e8f0;
+      vertical-align: middle;
+    }
+    .summary-card {
+      background: #0b3c5d;
+      color: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 15px;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .summary-item label {
+      color: #93c5fd;
+      font-size: 10px;
+    }
+    .summary-item div {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .grand-total {
+      border-top: 1px solid rgba(255,255,255,0.2);
+      padding-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .grand-total .amt {
+      font-size: 20px;
+      font-weight: 800;
+      color: #d9b310;
+    }
+    .loading-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255,255,255,0.85);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+    }
+    .spinner {
+      border: 4px solid #f3f3f3;
+      border-top: 4px solid #0b3c5d;
+      border-radius: 50%;
+      width: 36px;
+      height: 36px;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <div style="margin-top: 12px; font-weight: 600; color: #0b3c5d;" id="loadingMsg">Calculating...</div>
+  </div>
+
+  <h2>
+    <span>TriptoAsia &bull; Quotation Builder</span>
+    <span class="badge">B2B Thailand</span>
+  </h2>
+
+  <!-- 1. HEADER SECTION -->
+  <div class="section-card">
+    <div class="card-title">1. Quotation Parameters & Agent</div>
+    <div class="row">
+      <div class="col">
+        <label>Select Agent / Partner</label>
+        <select id="agentSelect" onchange="onAgentChange()">
+          <option value="">-- Choose Agent --</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>Client / Lead Passenger Name</label>
+        <input type="text" id="clientName" placeholder="e.g. Mr. Rajesh Sharma">
+      </div>
+      <div class="col">
+        <label>Primary Destination</label>
+        <select id="destination">
+          <option value="Bangkok & Pattaya">Bangkok & Pattaya</option>
+          <option value="Phuket & Krabi">Phuket & Krabi</option>
+          <option value="Bangkok">Bangkok</option>
+          <option value="Pattaya">Pattaya</option>
+          <option value="Phuket">Phuket</option>
+          <option value="Koh Samui">Koh Samui</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>Base Currency</label>
+        <select id="currency" onchange="recalculate()">
+          <option value="THB" selected>THB - Thai Baht</option>
+          <option value="INR">INR - Indian Rupee</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <label>Travel Start Date</label>
+        <input type="date" id="startDate" onchange="updateDates()">
+      </div>
+      <div class="col">
+        <label>Return Date</label>
+        <input type="date" id="endDate" onchange="updateDates()">
+      </div>
+      <div class="col" style="max-width: 90px;">
+        <label>Days</label>
+        <input type="text" id="totalDays" readonly style="background: #f1f5f9; font-weight: 700;">
+      </div>
+      <div class="col" style="max-width: 90px;">
+        <label>Nights</label>
+        <input type="text" id="totalNights" readonly style="background: #f1f5f9; font-weight: 700;">
+      </div>
+      <div class="col" style="max-width: 80px;">
+        <label>Adults</label>
+        <input type="number" id="adults" min="1" value="2" onchange="recalculate()">
+      </div>
+      <div class="col" style="max-width: 80px;">
+        <label>Children</label>
+        <input type="number" id="children" min="0" value="0" onchange="recalculate()">
+      </div>
+      <div class="col" style="max-width: 80px;">
+        <label>Infants</label>
+        <input type="number" id="infants" min="0" value="0" onchange="recalculate()">
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. HOTELS SECTION -->
+  <div class="section-card">
+    <div class="card-title">
+      <span>2. Hotel Accommodations</span>
+      <button class="btn btn-secondary" onclick="addHotelRow()">+ Add Hotel</button>
+    </div>
+    <div style="font-size: 11px; color: #64748b; margin-bottom: 6px;">
+      * Pricing basis: Per Room / Per Night. Check-In and Check-Out auto-populate from travel dates.
+    </div>
+    <div class="table-responsive">
+      <table class="builder-table" id="hotelsTable">
+        <thead>
+          <tr>
+            <th>Hotel Name & Category</th>
+            <th style="width: 125px;">Check-In</th>
+            <th style="width: 125px;">Check-Out</th>
+            <th style="width: 65px;">Rooms</th>
+            <th style="width: 65px;">Nights</th>
+            <th style="width: 110px;">Rate/Night (THB)</th>
+            <th style="width: 95px;">Total Cost</th>
+            <th style="width: 35px;"></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. TRANSFERS SECTION -->
+  <div class="section-card">
+    <div class="card-title">
+      <span>3. Transfers (Ground Transportation)</span>
+      <button class="btn btn-secondary" onclick="addTransferRow()">+ Add Transfer</button>
+    </div>
+    <div style="font-size: 11px; color: #64748b; margin-bottom: 6px;">
+      * Pricing basis: Per Vehicle. Vehicles Required = &lceil;Total Pax / Vehicle Capacity&rceil;. Formula: Vehicles &times; Rate.
+    </div>
+    <div class="table-responsive">
+      <table class="builder-table" id="transfersTable">
+        <thead>
+          <tr>
+            <th style="width: 125px;">Date</th>
+            <th>Route / Service</th>
+            <th style="width: 115px;">Service Type</th>
+            <th style="width: 60px;">Pax</th>
+            <th style="width: 80px;">Vehicles</th>
+            <th style="width: 105px;">Rate (THB)</th>
+            <th style="width: 95px;">Total Cost</th>
+            <th style="width: 35px;"></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 4. SIGHTSEEING SECTION -->
+  <div class="section-card">
+    <div class="card-title">
+      <span>4. Sightseeing Attractions & Tours</span>
+      <button class="btn btn-secondary" onclick="addSightseeingRow()">+ Add Attraction</button>
+    </div>
+    <div style="font-size: 11px; color: #64748b; margin-bottom: 6px;">
+      * Supports BOTH Per Person (Adult/Child tickets) and Per Vehicle (Charter Speedboat / Van). Same attraction can have both rate records.
+    </div>
+    <div class="table-responsive">
+      <table class="builder-table" id="sightseeingTable">
+        <thead>
+          <tr>
+            <th style="width: 125px;">Date</th>
+            <th style="width: 28%;">Attraction Name</th>
+            <th style="width: 15%;">Rate Basis</th>
+            <th style="width: 32%;">Pricing Breakdown</th>
+            <th style="width: 11%;">Total Cost</th>
+            <th style="width: 35px;"></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 5. MARKUP & SUMMARY -->
+  <div class="section-card">
+    <div class="card-title">5. Markup & Financial Policy</div>
+    <div class="row">
+      <div class="col">
+        <label>Markup Basis</label>
+        <select id="markupType" onchange="recalculate()">
+          <option value="PERCENTAGE">Percentage (%)</option>
+          <option value="FIXED">Fixed Amount</option>
+        </select>
+      </div>
+      <div class="col">
+        <label>Markup Value</label>
+        <input type="number" id="markupValue" value="20" step="0.5" onchange="recalculate()">
+      </div>
+      <div class="col">
+        <label>Rounding Policy</label>
+        <select id="roundingPolicy" onchange="recalculate()">
+          <option value="NEAREST_10">Nearest 10</option>
+          <option value="NEAREST_1">Nearest 1</option>
+          <option value="NEAREST_100">Nearest 100</option>
+          <option value="NONE">Exact</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE SUMMARY CARD -->
+  <div class="summary-card">
+    <div class="summary-grid">
+      <div class="summary-item">
+        <label>HOTEL TOTAL</label>
+        <div id="dispTotalHotel">0.00</div>
+      </div>
+      <div class="summary-item">
+        <label>TRANSFER TOTAL</label>
+        <div id="dispTotalTransfer">0.00</div>
+      </div>
+      <div class="summary-item">
+        <label>SIGHTSEEING TOTAL</label>
+        <div id="dispTotalSightseeing">0.00</div>
+      </div>
+      <div class="summary-item">
+        <label>TOTAL NET COST</label>
+        <div id="dispNetCost" style="color: #6ee7b7;">0.00</div>
+      </div>
+      <div class="summary-item">
+        <label>MARKUP AMOUNT</label>
+        <div id="dispMarkupAmount">0.00</div>
+      </div>
+      <div class="summary-item">
+        <label>SELLING / PASSENGER</label>
+        <div id="dispSellingPax" style="color: #fde047;">0.00</div>
+      </div>
+    </div>
+    <div class="grand-total">
+      <div>GRAND SELLING PRICE (<span id="dispCurrency">THB</span>)</div>
+      <div class="amt" id="dispGrandTotal">0.00</div>
+    </div>
+  </div>
+
+  <div style="margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;">
+    <button class="btn btn-secondary" onclick="resetForm()">Reset Form</button>
+    <button class="btn" style="background: #15803d; color: #fff;" onclick="openWhatsAppModal()">💬 WhatsApp Text</button>
+    <button class="btn" onclick="saveQuotation(false)">Save Quotation</button>
+    <button class="btn btn-success" onclick="saveQuotation(true)">Save & Generate PDF</button>
+  </div>
+
+  <script>
+    var globalAgents = [
+      { id: "AGT00001", name: "Royal Holidays India", city: "New Delhi", defaultMarkupPercent: 20, defaultCurrency: "THB" },
+      { id: "AGT00002", name: "Zenith Vacations Mumbai", city: "Mumbai", defaultMarkupPercent: 18, defaultCurrency: "INR" },
+      { id: "AGT00003", name: "Bangkok Gateway Tours", city: "Bangkok", defaultMarkupPercent: 15, defaultCurrency: "THB" },
+      { id: "AGT00004", name: "Southern Star Travel", city: "Chennai", defaultMarkupPercent: 22, defaultCurrency: "THB" }
+    ];
+
+    var globalHotels = [
+      { id: "HTL00001", name: "Amari Watergate Bangkok", destination: "Bangkok", roomCategory: "Deluxe Room", contractRate: 3500 },
+      { id: "HTL00002", name: "Berkeley Hotel Pratunam", destination: "Bangkok", roomCategory: "Premier Room", contractRate: 2400 },
+      { id: "HTL00003", name: "Holiday Inn Pattaya", destination: "Pattaya", roomCategory: "Standard Ocean View", contractRate: 2000 },
+      { id: "HTL00004", name: "Dusit Thani Pattaya", destination: "Pattaya", roomCategory: "Deluxe Garden", contractRate: 3200 },
+      { id: "HTL00005", name: "Centara Grand Beach Resort", destination: "Phuket", roomCategory: "Deluxe Ocean Facing", contractRate: 4800 },
+      { id: "HTL00006", name: "The Kee Resort & Spa", destination: "Phuket", roomCategory: "Plaza Room", contractRate: 2800 }
+    ];
+
+    var globalTransfers = [
+      { id: "TRF0001", destination: "Bangkok", pickupLocation: "BKK Airport", dropLocation: "Pattaya Hotel", serviceType: "Private", vehicleType: "Toyota Commuter Van", vehicleCapacity: 10, rateBasis: "Per Vehicle", rate: 3000 },
+      { id: "TRF0002", destination: "Bangkok", pickupLocation: "BKK Airport", dropLocation: "Bangkok Hotel", serviceType: "Private", vehicleType: "Toyota Commuter Van", vehicleCapacity: 10, rateBasis: "Per Vehicle", rate: 1500 },
+      { id: "TRF0003", destination: "Bangkok", pickupLocation: "DMK Airport", dropLocation: "Bangkok Hotel", serviceType: "Private", vehicleType: "Toyota Commuter Van", vehicleCapacity: 10, rateBasis: "Per Vehicle", rate: 1500 },
+      { id: "TRF0004", destination: "Bangkok", pickupLocation: "Bangkok Hotel", dropLocation: "Pattaya Hotel", serviceType: "Private", vehicleType: "Toyota Commuter Van", vehicleCapacity: 10, rateBasis: "Per Vehicle", rate: 2500 },
+      { id: "TRF0005", destination: "Phuket", pickupLocation: "HKT Airport", dropLocation: "Patong Hotel", serviceType: "Private", vehicleType: "Toyota Commuter Van", vehicleCapacity: 10, rateBasis: "Per Vehicle", rate: 1200 },
+      { id: "TRF0006", destination: "Bangkok", pickupLocation: "BKK Airport", dropLocation: "Pattaya Hotel", serviceType: "Private", vehicleType: "Higer Mini Bus", vehicleCapacity: 20, rateBasis: "Per Vehicle", rate: 5500 },
+      { id: "TRF0007", destination: "Bangkok", pickupLocation: "BKK Airport", dropLocation: "Pattaya Hotel", serviceType: "Private", vehicleType: "Scania Coach", vehicleCapacity: 40, rateBasis: "Per Vehicle", rate: 9000 }
+    ];
+
+    var globalSightseeing = [
+      { id: "SGT0001", destination: "Pattaya", attractionName: "Coral Island", category: "Standard", rateBasis: "Per Person", adultRate: 800, childRate: 400, infantRate: 0, vehicleRate: 0, vehicleCapacity: 10 },
+      { id: "SGT0002", destination: "Pattaya", attractionName: "Coral Island", category: "Standard", rateBasis: "Per Vehicle", adultRate: 0, childRate: 0, infantRate: 0, vehicleRate: 2500, vehicleCapacity: 10 },
+      { id: "SGT0003", destination: "Bangkok", attractionName: "Safari World", category: "Standard", rateBasis: "Per Person", adultRate: 1100, childRate: 800, infantRate: 0, vehicleRate: 0, vehicleCapacity: 10 },
+      { id: "SGT0004", destination: "Bangkok", attractionName: "Safari World", category: "Standard", rateBasis: "Per Vehicle", adultRate: 0, childRate: 0, infantRate: 0, vehicleRate: 4000, vehicleCapacity: 10 },
+      { id: "SGT0005", destination: "Pattaya", attractionName: "Alcazar Cabaret Show", category: "Standard", rateBasis: "Per Person", adultRate: 600, childRate: 350, infantRate: 0, vehicleRate: 0, vehicleCapacity: 10 },
+      { id: "SGT0006", destination: "Phuket", attractionName: "Phi Phi Island by Speedboat", category: "Standard", rateBasis: "Per Person", adultRate: 1500, childRate: 1100, infantRate: 0, vehicleRate: 0, vehicleCapacity: 10 }
+    ];
+
+    var currentCalcResult = null;
+    var lastGeneratedHtml = '';
+
+    // Date manipulation helpers
+    function addDaysToDate(dateStr, days) {
+      if (!dateStr) return '';
+      var d = new Date(dateStr + 'T00:00:00');
+      if (isNaN(d.getTime())) return dateStr;
+      d.setDate(d.getDate() + days);
+      var yr = d.getFullYear();
+      var mo = ('0' + (d.getMonth() + 1)).slice(-2);
+      var da = ('0' + d.getDate()).slice(-2);
+      return yr + '-' + mo + '-' + da;
+    }
+
+    function diffDays(d1Str, d2Str) {
+      if (!d1Str || !d2Str) return 0;
+      var d1 = new Date(d1Str + 'T00:00:00');
+      var d2 = new Date(d2Str + 'T00:00:00');
+      if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return 0;
+      var diff = Math.round((d2.getTime() - d1.getTime()) / (1000 * 3600 * 24));
+      return Math.max(0, diff);
+    }
+
+    window.onload = function() {
+      // Set default dates: tomorrow to +4 days
+      var today = new Date();
+      var d1 = new Date(today.getTime() + (24 * 3600 * 1000));
+      var d2 = new Date(today.getTime() + (5 * 24 * 3600 * 1000));
+      document.getElementById('startDate').value = d1.toISOString().split('T')[0];
+      document.getElementById('endDate').value = d2.toISOString().split('T')[0];
+      updateDates();
+
+      // Immediately populate Agent select
+      populateAgentSelect();
+
+      // Add default initial rows
+      addHotelRow();
+      addTransferRow();
+      addSightseeingRow();
+
+      // Load live updates from Google Sheets in the background
+      google.script.run.withSuccessHandler(function(catalog) {
+        if (!catalog) return;
+        if (catalog.agents && catalog.agents.length) globalAgents = catalog.agents;
+        if (catalog.hotels && catalog.hotels.length) globalHotels = catalog.hotels;
+        if (catalog.transfers && catalog.transfers.length) globalTransfers = catalog.transfers;
+        if (catalog.sightseeing && catalog.sightseeing.length) globalSightseeing = catalog.sightseeing;
+
+        populateAgentSelect();
+        refreshMasterDropdowns();
+      }).withFailureHandler(function(e) {
+        console.warn("Could not load master catalog from sheet: " + e.message);
+      }).apiGetMasterCatalog();
+    };
+
+    function populateAgentSelect() {
+      var sel = document.getElementById('agentSelect');
+      var curVal = sel.value;
+      sel.innerHTML = '<option value="">-- Choose Agent --</option>';
+      globalAgents.forEach(function(a) {
+        var opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name + " (" + a.city + ") - " + a.defaultMarkupPercent + "% Markup";
+        sel.appendChild(opt);
+      });
+      if (curVal) sel.value = curVal;
+    }
+
+    function refreshMasterDropdowns() {
+      document.querySelectorAll('.h-master-select').forEach(function(sel) {
+        var curVal = sel.value;
+        sel.innerHTML = '<option value="">-- Quick Pick from Hotel Master --</option>' + getHotelOptionsHtml();
+        sel.value = curVal;
+      });
+      document.querySelectorAll('.t-master-select').forEach(function(sel) {
+        var curVal = sel.value;
+        sel.innerHTML = '<option value="">-- Quick Pick from Transfer Master --</option>' + getTransferOptionsHtml();
+        sel.value = curVal;
+      });
+      document.querySelectorAll('.s-master-select').forEach(function(sel) {
+        var curVal = sel.value;
+        sel.innerHTML = '<option value="">-- Quick Pick from Sightseeing Master --</option>' + getSightseeingOptionsHtml();
+        sel.value = curVal;
+      });
+    }
+
+    function getHotelOptionsHtml() {
+      var html = '';
+      globalHotels.forEach(function(h) {
+        html += `<option value="${h.id}">${h.name} (${h.destination}) - ฿${h.contractRate}/nt [${h.roomCategory}]</option>`;
+      });
+      return html;
+    }
+
+    function getTransferOptionsHtml() {
+      var html = '';
+      globalTransfers.forEach(function(t) {
+        var cap = t.vehicleCapacity || 10;
+        var sType = t.serviceType || 'Private';
+        var vType = t.vehicleType || 'Van';
+        html += `<option value="${t.id}">${t.pickupLocation} to ${t.dropLocation} (${sType} ${vType}, Cap: ${cap}) - ฿${t.rate} [${t.rateBasis || 'Per Vehicle'}]</option>`;
+      });
+      return html;
+    }
+
+    function getSightseeingOptionsHtml() {
+      var html = '';
+      globalSightseeing.forEach(function(s) {
+        if (s.rateBasis === "Per Vehicle") {
+          html += `<option value="${s.id}">${s.attractionName} [${s.category}] - Per Vehicle: ฿${s.vehicleRate} (${s.vehicleCapacity || 10}-Seat Van)</option>`;
+        } else {
+          html += `<option value="${s.id}">${s.attractionName} [${s.category}] - Per Person (Adult: ฿${s.adultRate} | Child: ฿${s.childRate})</option>`;
+        }
+      });
+      return html;
+    }
+
+    function updateDates() {
+      var sVal = document.getElementById('startDate').value;
+      var eVal = document.getElementById('endDate').value;
+      var diff = diffDays(sVal, eVal);
+      document.getElementById('totalDays').value = diff >= 0 ? (diff + 1) : 0;
+      document.getElementById('totalNights').value = diff;
+
+      // Auto synchronize dates in existing rows
+      var hRows = document.querySelectorAll('#hotelsTable tbody tr');
+      hRows.forEach(function(r) {
+        var inInput = r.querySelector('.h-in');
+        var outInput = r.querySelector('.h-out');
+        var nightsInput = r.querySelector('.h-nights');
+        if (inInput && outInput) {
+          if (!inInput.value || hRows.length === 1) inInput.value = sVal;
+          if (!outInput.value || hRows.length === 1) outInput.value = eVal;
+          if (nightsInput) nightsInput.value = diffDays(inInput.value, outInput.value) || diff;
+        }
+      });
+
+      var tRows = document.querySelectorAll('#transfersTable tbody tr');
+      tRows.forEach(function(r, idx) {
+        var tDate = r.querySelector('.t-date');
+        if (tDate) {
+          if (idx === 0) tDate.value = sVal;
+          else if (idx === tRows.length - 1) tDate.value = eVal;
+          else tDate.value = addDaysToDate(sVal, idx);
+        }
+      });
+
+      var sRows = document.querySelectorAll('#sightseeingTable tbody tr');
+      sRows.forEach(function(r, idx) {
+        var sDate = r.querySelector('.s-date');
+        if (sDate) {
+          var targetDate = addDaysToDate(sVal, Math.min(diff, idx + 1));
+          sDate.value = targetDate;
+        }
+      });
+
+      recalculate();
+    }
+
+    function onAgentChange() {
+      var agentId = document.getElementById('agentSelect').value;
+      var agt = globalAgents.find(function(a) { return a.id === agentId; });
+      if (agt) {
+        if (agt.defaultMarkupPercent) {
+          document.getElementById('markupValue').value = agt.defaultMarkupPercent;
+        }
+        if (agt.defaultCurrency) {
+          document.getElementById('currency').value = agt.defaultCurrency;
+        }
+      }
+      recalculate();
+    }
+
+    function onHotelSelect(sel) {
+      var hotelId = sel.value;
+      var row = sel.closest('tr');
+      var h = globalHotels.find(function(item) { return item.id === hotelId; });
+      if (h) {
+        row.querySelector('.h-name').value = h.name + " (" + h.roomCategory + ")";
+        row.querySelector('.h-rate').value = h.contractRate;
+      }
+      recalculate();
+    }
+
+    function onHotelDateChange(input) {
+      var tr = input.closest('tr');
+      var dIn = tr.querySelector('.h-in').value;
+      var dOut = tr.querySelector('.h-out').value;
+      var nights = diffDays(dIn, dOut);
+      tr.querySelector('.h-nights').value = Math.max(1, nights);
+      recalculate();
+    }
+
+    function onTransferSelect(sel) {
+      var transferId = sel.value;
+      var row = sel.closest('tr');
+      var t = globalTransfers.find(function(item) { return item.id === transferId; });
+      if (t) {
+        var a = parseInt(document.getElementById('adults').value, 10) || 0;
+        var c = parseInt(document.getElementById('children').value, 10) || 0;
+        var totalPax = Math.max(1, a + c);
+        var cap = t.vehicleCapacity || 10;
+        var veh = Math.ceil(totalPax / cap);
+
+        row.querySelector('.t-route').value = t.pickupLocation + " to " + t.dropLocation;
+        row.querySelector('.t-service').value = (t.serviceType && t.serviceType.toUpperCase() === 'SIC') ? 'SIC' : 'Private';
+        row.querySelector('.t-pax').value = totalPax;
+        row.querySelector('.t-veh').value = veh;
+        row.querySelector('.t-cap').textContent = cap;
+        row.querySelector('.t-rate').value = t.rate;
+      }
+      recalculate();
+    }
+
+    function onSightseeingSelect(sel) {
+      var sgtId = sel.value;
+      var row = sel.closest('tr');
+      var s = globalSightseeing.find(function(item) { return item.id === sgtId; });
+      if (s) {
+        var a = parseInt(document.getElementById('adults').value, 10) || 0;
+        var c = parseInt(document.getElementById('children').value, 10) || 0;
+        var totalPax = Math.max(1, a + c);
+
+        row.querySelector('.s-name').value = s.attractionName + " (" + s.category + ")";
+        var basisSel = row.querySelector('.s-basis');
+
+        if (s.rateBasis === "Per Vehicle") {
+          basisSel.value = "Per Vehicle";
+          var cap = s.vehicleCapacity || 10;
+          var veh = Math.ceil(totalPax / cap);
+          row.querySelector('.s-veh-qty').value = veh;
+          row.querySelector('.s-veh-rate').value = s.vehicleRate;
+          row.querySelector('.s-veh-cap').textContent = cap;
+          row.querySelector('.s-pax-box').style.display = 'none';
+          row.querySelector('.s-veh-box').style.display = 'flex';
+        } else {
+          basisSel.value = "Per Person";
+          row.querySelector('.s-aqty').value = a;
+          row.querySelector('.s-cqty').value = c;
+          row.querySelector('.s-arate').value = s.adultRate;
+          row.querySelector('.s-crate').value = s.childRate;
+          row.querySelector('.s-pax-box').style.display = 'flex';
+          row.querySelector('.s-veh-box').style.display = 'none';
+        }
+      }
+      recalculate();
+    }
+
+    function onSightseeingBasisChange(sel) {
+      var row = sel.closest('tr');
+      var basis = sel.value;
+      if (basis === "Per Vehicle") {
+        row.querySelector('.s-pax-box').style.display = 'none';
+        row.querySelector('.s-veh-box').style.display = 'flex';
+      } else {
+        row.querySelector('.s-pax-box').style.display = 'flex';
+        row.querySelector('.s-veh-box').style.display = 'none';
+      }
+      recalculate();
+    }
+
+    function addHotelRow() {
+      var tbody = document.querySelector('#hotelsTable tbody');
+      var tr = document.createElement('tr');
+      var sVal = document.getElementById('startDate').value;
+      var eVal = document.getElementById('endDate').value;
+      var nights = diffDays(sVal, eVal) || 3;
+
+      tr.innerHTML = `
+        <td>
+          <select class="h-master-select" onchange="onHotelSelect(this)" style="margin-bottom: 4px; background: #f0fdf4; border-color: #86efac; font-weight: 500;">
+            <option value="">-- Quick Pick from Hotel Master --</option>
+            ${getHotelOptionsHtml()}
+          </select>
+          <input type="text" class="h-name" value="Holiday Inn Pattaya" placeholder="Hotel Name or Custom">
+        </td>
+        <td><input type="date" class="h-in" value="${sVal}" onchange="onHotelDateChange(this)"></td>
+        <td><input type="date" class="h-out" value="${eVal}" onchange="onHotelDateChange(this)"></td>
+        <td style="width: 65px;"><input type="number" class="h-rooms" min="1" value="2" onchange="recalculate()"></td>
+        <td style="width: 65px;"><input type="number" class="h-nights" min="1" value="${nights}" onchange="recalculate()"></td>
+        <td style="width: 110px;"><input type="number" class="h-rate" min="0" value="2000" onchange="recalculate()"></td>
+        <td class="h-total" style="font-weight: 700; width: 95px;">0.00</td>
+        <td><button class="btn btn-danger" onclick="this.closest('tr').remove(); recalculate();">&times;</button></td>
+      `;
+      tbody.appendChild(tr);
+      recalculate();
+    }
+
+    function addTransferRow(customDate) {
+      var tbody = document.querySelector('#transfersTable tbody');
+      var tr = document.createElement('tr');
+      var a = parseInt(document.getElementById('adults').value, 10) || 0;
+      var c = parseInt(document.getElementById('children').value, 10) || 0;
+      var pax = Math.max(1, a + c);
+      var cap = 10;
+      var veh = Math.ceil(pax / cap);
+      var sVal = document.getElementById('startDate').value;
+      var eVal = document.getElementById('endDate').value;
+      var existingCount = tbody.querySelectorAll('tr').length;
+      var defaultDate = customDate || (existingCount === 0 ? sVal : eVal);
+
+      tr.innerHTML = `
+        <td><input type="date" class="t-date" value="${defaultDate}"></td>
+        <td>
+          <select class="t-master-select" onchange="onTransferSelect(this)" style="margin-bottom: 4px; background: #f0fdf4; border-color: #86efac; font-weight: 500;">
+            <option value="">-- Quick Pick from Transfer Master --</option>
+            ${getTransferOptionsHtml()}
+          </select>
+          <input type="text" class="t-route" value="BKK Airport to Pattaya Hotel" placeholder="Route or Custom">
+        </td>
+        <td style="width: 115px;">
+          <select class="t-service" onchange="recalculate()">
+            <option value="Private" selected>Private (Per Veh)</option>
+            <option value="SIC">SIC (Per Pax)</option>
+          </select>
+        </td>
+        <td style="width: 60px;"><input type="number" class="t-pax" min="1" value="${pax}" onchange="recalculate()"></td>
+        <td style="width: 80px;">
+          <input type="number" class="t-veh" min="1" value="${veh}" onchange="recalculate()" title="Vehicles Required = ceil(Pax / Capacity)">
+          <div style="font-size: 9.5px; color: #64748b; margin-top: 2px;">Cap: <span class="t-cap">${cap}</span></div>
+        </td>
+        <td style="width: 105px;"><input type="number" class="t-rate" min="0" value="3000" onchange="recalculate()"></td>
+        <td class="t-total" style="font-weight: 700; width: 95px;">0.00</td>
+        <td><button class="btn btn-danger" onclick="this.closest('tr').remove(); recalculate();">&times;</button></td>
+      `;
+      tbody.appendChild(tr);
+      recalculate();
+    }
+
+    function addSightseeingRow(customDate) {
+      var tbody = document.querySelector('#sightseeingTable tbody');
+      var tr = document.createElement('tr');
+      var a = document.getElementById('adults').value || 2;
+      var c = document.getElementById('children').value || 0;
+      var totalPax = (parseInt(a, 10) || 0) + (parseInt(c, 10) || 0);
+      var veh = Math.ceil(Math.max(1, totalPax) / 10);
+      var sVal = document.getElementById('startDate').value;
+      var existingCount = tbody.querySelectorAll('tr').length;
+      var defaultDate = customDate || addDaysToDate(sVal, existingCount + 1);
+
+      tr.innerHTML = `
+        <td><input type="date" class="s-date" value="${defaultDate}"></td>
+        <td>
+          <select class="s-master-select" onchange="onSightseeingSelect(this)" style="margin-bottom: 4px; background: #f0fdf4; border-color: #86efac; font-weight: 500;">
+            <option value="">-- Quick Pick from Sightseeing Master --</option>
+            ${getSightseeingOptionsHtml()}
+          </select>
+          <input type="text" class="s-name" value="Coral Island" placeholder="Attraction Name or Custom">
+        </td>
+        <td style="width: 120px;">
+          <select class="s-basis" onchange="onSightseeingBasisChange(this)" style="font-weight: 600; color: #0b3c5d;">
+            <option value="Per Person" selected>Per Person</option>
+            <option value="Per Vehicle">Per Vehicle</option>
+          </select>
+        </td>
+        <td>
+          <div class="s-pax-box" style="display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
+            <span>Adult:</span>
+            <input type="number" class="s-aqty" style="width: 45px;" value="${a}" onchange="recalculate()" title="Adult Qty">
+            &times;
+            <input type="number" class="s-arate" style="width: 65px;" value="800" onchange="recalculate()" title="Adult Rate">
+            <span style="margin-left: 4px;">Child:</span>
+            <input type="number" class="s-cqty" style="width: 45px;" value="${c}" onchange="recalculate()" title="Child Qty">
+            &times;
+            <input type="number" class="s-crate" style="width: 65px;" value="400" onchange="recalculate()" title="Child Rate">
+          </div>
+          <div class="s-veh-box" style="display: none; gap: 6px; align-items: center;">
+            <span>Vehicles:</span>
+            <input type="number" class="s-veh-qty" style="width: 45px;" value="${veh}" onchange="recalculate()" title="Vehicles Required = ceil(Pax / Capacity)">
+            &times;
+            <input type="number" class="s-veh-rate" style="width: 75px;" value="2500" onchange="recalculate()" title="Vehicle Rate">
+            <span style="font-size: 10px; color: #64748b;">(Cap: <span class="s-veh-cap">10</span> seats)</span>
+          </div>
+        </td>
+        <td class="s-total" style="font-weight: 700; width: 95px;">0.00</td>
+        <td><button class="btn btn-danger" onclick="this.closest('tr').remove(); recalculate();">&times;</button></td>
+      `;
+      tbody.appendChild(tr);
+      recalculate();
+    }
+
+    function gatherPayload() {
+      var agentId = document.getElementById('agentSelect').value;
+      var agt = globalAgents.find(function(a) { return a.id === agentId; });
+      var sVal = document.getElementById('startDate').value;
+      var eVal = document.getElementById('endDate').value;
+
+      var payload = {
+        agentId: agentId,
+        agentName: agt ? agt.name : "Direct B2B Client",
+        clientName: document.getElementById('clientName').value || "Guest",
+        destination: document.getElementById('destination').value,
+        currency: document.getElementById('currency').value,
+        travelStartDate: sVal,
+        returnDate: eVal,
+        adults: parseInt(document.getElementById('adults').value, 10) || 0,
+        children: parseInt(document.getElementById('children').value, 10) || 0,
+        infants: parseInt(document.getElementById('infants').value, 10) || 0,
+        markupType: document.getElementById('markupType').value,
+        markupValue: parseFloat(document.getElementById('markupValue').value) || 0,
+        roundingPolicy: document.getElementById('roundingPolicy').value,
+        hotels: [],
+        transfers: [],
+        sightseeing: [],
+        otherCosts: []
+      };
+
+      // Hotels: Rooms * Nights * Rate
+      document.querySelectorAll('#hotelsTable tbody tr').forEach(function(row) {
+        var name = row.querySelector('.h-name').value;
+        var checkIn = row.querySelector('.h-in') ? (row.querySelector('.h-in').value || sVal) : sVal;
+        var checkOut = row.querySelector('.h-out') ? (row.querySelector('.h-out').value || eVal) : eVal;
+        var rooms = parseInt(row.querySelector('.h-rooms').value, 10) || 0;
+        var nights = parseInt(row.querySelector('.h-nights').value, 10) || 0;
+        var rate = parseFloat(row.querySelector('.h-rate').value) || 0;
+        payload.hotels.push({
+          hotelName: name,
+          checkIn: checkIn,
+          checkOut: checkOut,
+          rooms: rooms,
+          nights: nights,
+          rate: rate,
+          currency: 'THB'
+        });
+      });
+
+      // Transfers: Vehicles Required * Rate (Private) or Pax * Rate (SIC)
+      document.querySelectorAll('#transfersTable tbody tr').forEach(function(row) {
+        var date = row.querySelector('.t-date') ? (row.querySelector('.t-date').value || sVal) : sVal;
+        var route = row.querySelector('.t-route').value;
+        var serviceType = row.querySelector('.t-service').value;
+        var pax = parseInt(row.querySelector('.t-pax').value, 10) || 0;
+        var veh = parseInt(row.querySelector('.t-veh').value, 10) || 1;
+        var cap = parseInt(row.querySelector('.t-cap') ? row.querySelector('.t-cap').textContent : "10", 10) || 10;
+        var rate = parseFloat(row.querySelector('.t-rate').value) || 0;
+        payload.transfers.push({
+          date: date,
+          route: route,
+          serviceType: serviceType,
+          passengerCount: pax,
+          vehicleCount: veh,
+          vehiclesRequired: veh,
+          vehicleCapacity: cap,
+          rateBasis: "Per Vehicle",
+          rate: rate,
+          currency: 'THB'
+        });
+      });
+
+      // Sightseeing: Per Person or Per Vehicle
+      document.querySelectorAll('#sightseeingTable tbody tr').forEach(function(row) {
+        var date = row.querySelector('.s-date') ? (row.querySelector('.s-date').value || sVal) : sVal;
+        var name = row.querySelector('.s-name').value;
+        var basis = row.querySelector('.s-basis').value;
+        var aq = parseInt(row.querySelector('.s-aqty').value, 10) || 0;
+        var ar = parseFloat(row.querySelector('.s-arate').value) || 0;
+        var cq = parseInt(row.querySelector('.s-cqty').value, 10) || 0;
+        var cr = parseFloat(row.querySelector('.s-crate').value) || 0;
+        var vq = parseInt(row.querySelector('.s-veh-qty').value, 10) || 1;
+        var vr = parseFloat(row.querySelector('.s-veh-rate').value) || 0;
+        var vcap = parseInt(row.querySelector('.s-veh-cap') ? row.querySelector('.s-veh-cap').textContent : "10", 10) || 10;
+
+        payload.sightseeing.push({
+          date: date,
+          attractionName: name,
+          rateBasis: basis,
+          adultQty: aq,
+          adultRate: ar,
+          childQty: cq,
+          childRate: cr,
+          infantQty: 0,
+          infantRate: 0,
+          vehicleCount: vq,
+          vehiclesRequired: vq,
+          vehicleRate: vr,
+          vehicleCapacity: vcap,
+          currency: 'THB'
+        });
+      });
+
+      return payload;
+    }
+
+    function recalculate() {
+      var payload = gatherPayload();
+      
+      // Update line totals in table view client-side immediately
+      var hRows = document.querySelectorAll('#hotelsTable tbody tr');
+      payload.hotels.forEach(function(h, idx) {
+        if (hRows[idx]) hRows[idx].querySelector('.h-total').textContent = (h.rooms * h.nights * h.rate).toLocaleString('en-US', {minimumFractionDigits: 2});
+      });
+
+      var tRows = document.querySelectorAll('#transfersTable tbody tr');
+      payload.transfers.forEach(function(t, idx) {
+        var cost = (t.serviceType === 'SIC') ? (t.passengerCount * t.rate) : (t.vehicleCount * t.rate);
+        if (tRows[idx]) tRows[idx].querySelector('.t-total').textContent = cost.toLocaleString('en-US', {minimumFractionDigits: 2});
+      });
+
+      var sRows = document.querySelectorAll('#sightseeingTable tbody tr');
+      payload.sightseeing.forEach(function(s, idx) {
+        var cost = 0;
+        if (s.rateBasis === 'Per Vehicle') {
+          cost = s.vehicleCount * s.vehicleRate;
+        } else {
+          cost = (s.adultQty * s.adultRate) + (s.childQty * s.childRate);
+        }
+        if (sRows[idx]) sRows[idx].querySelector('.s-total').textContent = cost.toLocaleString('en-US', {minimumFractionDigits: 2});
+      });
+
+      // Instant client-side calculation for fast UI feedback
+      var totalH = 0, totalT = 0, totalS = 0;
+      payload.hotels.forEach(function(h) { totalH += (h.rooms * h.nights * h.rate); });
+      payload.transfers.forEach(function(t) { totalT += (t.serviceType === 'SIC' ? t.passengerCount * t.rate : t.vehicleCount * t.rate); });
+      payload.sightseeing.forEach(function(s) {
+        if (s.rateBasis === 'Per Vehicle') {
+          totalS += (s.vehicleCount * s.vehicleRate);
+        } else {
+          totalS += ((s.adultQty * s.adultRate) + (s.childQty * s.childRate));
+        }
+      });
+      var totalNet = totalH + totalT + totalS;
+      var markupVal = payload.markupType === 'FIXED' ? payload.markupValue : (totalNet * (payload.markupValue / 100));
+      var grandTotal = totalNet + markupVal;
+      var paxDiv = (payload.adults + payload.children) || 1;
+
+      document.getElementById('dispCurrency').textContent = payload.currency;
+      document.getElementById('dispTotalHotel').textContent = totalH.toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispTotalTransfer').textContent = totalT.toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispTotalSightseeing').textContent = totalS.toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispNetCost').textContent = totalNet.toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispMarkupAmount').textContent = markupVal.toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispSellingPax').textContent = (grandTotal / paxDiv).toLocaleString('en-US', {minimumFractionDigits: 2});
+      document.getElementById('dispGrandTotal').textContent = grandTotal.toLocaleString('en-US', {minimumFractionDigits: 2});
+
+      // Server-side calculation verification (multi-currency, rounding policies)
+      google.script.run.withSuccessHandler(function(res) {
+        if (!res) return;
+        currentCalcResult = res;
+        document.getElementById('dispCurrency').textContent = res.baseCurrency;
+        document.getElementById('dispTotalHotel').textContent = res.totalHotelCost.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispTotalTransfer').textContent = res.totalTransferCost.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispTotalSightseeing').textContent = res.totalSightseeingCost.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispNetCost').textContent = res.totalNetCost.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispMarkupAmount').textContent = res.markupAmount.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispSellingPax').textContent = res.sellingPerPax.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('dispGrandTotal').textContent = res.finalSellingPrice.toLocaleString('en-US', {minimumFractionDigits: 2});
+      }).withFailureHandler(function(err) {
+        console.warn("Server calculation warning: " + err.message);
+      }).apiCalculateQuotation(payload);
+    }
+
+    function saveQuotation(generatePdf) {
+      try {
+        var payload = gatherPayload();
+        document.getElementById('loadingOverlay').style.display = 'flex';
+        document.getElementById('loadingMsg').textContent = generatePdf ? 'Saving & Generating PDF...' : 'Saving Quotation...';
+
+        google.script.run.withSuccessHandler(function(res) {
+          if (generatePdf) {
+            google.script.run.withSuccessHandler(function(pdfRes) {
+              document.getElementById('loadingOverlay').style.display = 'none';
+              showSuccessModal(res.quotationId, pdfRes);
+            }).withFailureHandler(function(err) {
+              document.getElementById('loadingOverlay').style.display = 'none';
+              alert('Quotation saved (' + res.quotationId + ') but PDF error: ' + err.message);
+            }).apiGeneratePdfQuotation(res.quotationId);
+          } else {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            showSuccessModal(res.quotationId, null);
+          }
+        }).withFailureHandler(function(err) {
+          document.getElementById('loadingOverlay').style.display = 'none';
+          alert('Error saving quotation: ' + err.message);
+        }).apiSaveQuotation(payload, false);
+      } catch (err) {
+        document.getElementById('loadingOverlay').style.display = 'none';
+        alert('Client Error: ' + err.message);
+      }
+    }
+
+    function generateClientWhatsAppText(payload, calc, downloadUrl) {
+      var sDate = payload.travelStartDate || "";
+      var eDate = payload.returnDate || "";
+      var cur = payload.currency || "THB";
+      var totalPax = (payload.adults || 0) + (payload.children || 0) + (payload.infants || 0);
+      var grandTotal = calc ? (calc.finalSellingPrice || calc.grandTotal || 0) : 0;
+      var paxDiv = Math.max(1, (payload.adults || 0) + (payload.children || 0));
+      var perPax = calc ? (calc.sellingPerPax || (grandTotal / paxDiv)) : (grandTotal / paxDiv);
+
+      var text = "🌴 *TRIPTOASIA DMC • B2B QUOTATION* 🌴\n";
+      text += "━━━━━━━━━━━━━━━━━━━━━━\n";
+      if (calc && calc.quotationId) text += "📋 *Quote ID:* " + calc.quotationId + "\n";
+      text += "👤 *Client / Lead:* " + (payload.clientName || "Valued Guest") + "\n";
+      if (payload.agentName) text += "🏢 *Partner:* " + payload.agentName + "\n";
+      text += "📍 *Destination:* " + (payload.destination || "Thailand") + "\n";
+      text += "📅 *Travel Period:* " + sDate + " to " + eDate + "\n";
+      text += "👥 *Guests:* " + (payload.adults || 0) + " Adults";
+      if (payload.children > 0) text += ", " + payload.children + " Children";
+      if (payload.infants > 0) text += ", " + payload.infants + " Infants";
+      text += " (Total: " + totalPax + ")\n\n";
+
+      if (payload.hotels && payload.hotels.length > 0) {
+        text += "🏨 *HOTEL ACCOMMODATION:*\n";
+        payload.hotels.forEach(function(h) {
+          text += "• *" + (h.hotelName || "Hotel") + "*\n";
+          text += "  Dates: " + (h.checkIn || sDate) + " to " + (h.checkOut || eDate) + " (" + (h.nights || 1) + " Nights, " + (h.rooms || 1) + " Rooms)\n";
+        });
+        text += "\n";
+      }
+
+      if (payload.transfers && payload.transfers.length > 0) {
+        text += "🚗 *TRANSFERS & TRANSPORT:*\n";
+        payload.transfers.forEach(function(t) {
+          text += "• " + (t.date || sDate) + ": *" + (t.route || "Transfer") + "* (" + (t.serviceType || "Private") + " - " + (t.vehicleCount || 1) + " Veh)\n";
+        });
+        text += "\n";
+      }
+
+      if (payload.sightseeing && payload.sightseeing.length > 0) {
+        text += "🎡 *SIGHTSEEING & ATTRACTIONS:*\n";
+        payload.sightseeing.forEach(function(s) {
+          var basis = (s.rateBasis === "Per Vehicle") ? "Private Charter" : ((s.adultQty || 2) + " Adults");
+          text += "• " + (s.date || sDate) + ": *" + (s.attractionName || "Sightseeing") + "* (" + basis + ")\n";
+        });
+        text += "\n";
+      }
+
+      text += "💰 *QUOTATION INVESTMENT:*\n";
+      text += "• *Per Passenger (Adult/Child):* " + cur + " " + perPax.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "\n";
+      text += "• *TOTAL PACKAGE PRICE:* *" + cur + " " + grandTotal.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "*\n\n";
+
+      if (downloadUrl) {
+        text += "📄 *Direct PDF Quotation Link:* \n" + downloadUrl + "\n\n";
+      }
+
+      text += "⚠️ *Terms:* Rates net & confidential, valid for 7 days.\n";
+      text += "━━━━━━━━━━━━━━━━━━━━━━\n";
+      text += "*TriptoAsia DMC Co., Ltd. • Bangkok, Thailand*\n";
+      text += "📞 Reservations / WhatsApp: +66 2 123 4567 | ✉️ bookings@triptoasia.com";
+      return text;
+    }
+
+    function printQuotationHtml(html) {
+      var w = window.open('', '_blank');
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      setTimeout(function() { w.print(); }, 500);
+    }
+
+    function showSuccessModal(quoteId, pdfRes) {
+      var pdfUrl = (typeof pdfRes === 'object' && pdfRes) ? pdfRes.pdfUrl : pdfRes;
+      var downloadUrl = (typeof pdfRes === 'object' && pdfRes) ? pdfRes.downloadUrl : pdfUrl;
+      lastGeneratedHtml = (typeof pdfRes === 'object' && pdfRes) ? (pdfRes.htmlContent || '') : '';
+
+      var whatsAppText = (typeof pdfRes === 'object' && pdfRes && pdfRes.whatsAppMessage) ? 
+        pdfRes.whatsAppMessage : 
+        generateClientWhatsAppText(gatherPayload(), Object.assign({}, currentCalcResult, {quotationId: quoteId}), downloadUrl);
+
+      var modalHtml = `
+        <div id="successModalBackdrop" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,23,42,0.65);display:flex;align-items:center;justify-content:center;z-index:2000;padding:16px;">
+          <div style="background:#fff;border-radius:12px;padding:22px;max-width:560px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);text-align:center;">
+            <div style="width:48px;height:48px;border-radius:50%;background:#dcfce7;color:#16a34a;display:inline-flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:10px;">&#10004;</div>
+            <h3 style="margin:0 0 4px;color:#0b3c5d;font-size:18px;">Quotation Created Successfully!</h3>
+            <p style="margin:0 0 14px;color:#64748b;font-size:13px;">Quotation ID: <strong style="color:#0b3c5d;font-size:14px;">${quoteId}</strong></p>
+            
+            ${pdfUrl ? `
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;text-align:left;font-size:11px;color:#334155;">
+                <div style="font-weight:700;margin-bottom:4px;color:#0b3c5d;">Direct PDF Document:</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                  <a href="${downloadUrl}" target="_blank" download class="btn btn-success" style="text-decoration:none;padding:7px 14px;font-size:11.5px;">⬇️ Download PDF Directly</a>
+                  <button class="btn btn-secondary" onclick="printQuotationHtml(lastGeneratedHtml)" style="padding:7px 14px;font-size:11.5px;">🖨️ Print / Save as PDF</button>
+                  <a href="${pdfUrl}" target="_blank" class="btn btn-secondary" style="text-decoration:none;padding:7px 14px;font-size:11.5px;">📂 Drive Link</a>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- WHATSAPP MESSAGE CARD -->
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;margin-bottom:14px;text-align:left;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span style="font-weight:700;color:#166534;font-size:12px;">💬 WhatsApp Quotation Message:</span>
+                <span style="font-size:10px;color:#15803d;">Ready to Send</span>
+              </div>
+              <textarea id="modalWhatsAppText" readonly style="width:100%;height:130px;font-size:11px;font-family:monospace;background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;padding:8px;box-sizing:border-box;color:#1e293b;resize:vertical;">${whatsAppText.replace(/"/g, '&quot;')}</textarea>
+              <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;flex-wrap:wrap;">
+                <button id="btnCopyWa" class="btn btn-secondary" onclick="copyWhatsAppFromModal()" style="font-size:11.5px;padding:6px 14px;">📋 Copy Message</button>
+                <button class="btn" onclick="openWhatsAppChat(document.getElementById('modalWhatsAppText').value)" style="background:#25d366;color:#ffffff;font-size:11.5px;padding:6px 14px;font-weight:600;">💬 Open in WhatsApp</button>
+              </div>
+            </div>
+
+            <div style="text-align:center;">
+              <button class="btn btn-secondary" onclick="document.getElementById('successModalBackdrop').remove();" style="padding:7px 20px;font-size:12px;">Close</button>
+            </div>
+          </div>
+        </div>
+      `;
+      var div = document.createElement('div');
+      div.innerHTML = modalHtml;
+      document.body.appendChild(div);
+    }
+
+    function copyWhatsAppFromModal() {
+      var ta = document.getElementById('modalWhatsAppText');
+      if (!ta) return;
+      ta.select();
+      try {
+        navigator.clipboard.writeText(ta.value).then(function() {
+          var btn = document.getElementById('btnCopyWa');
+          if (btn) {
+            btn.textContent = '✅ Copied!';
+            btn.style.background = '#dcfce7';
+            btn.style.color = '#15803d';
+            setTimeout(function() {
+              btn.textContent = '📋 Copy Message';
+              btn.style.background = '';
+              btn.style.color = '';
+            }, 2000);
+          }
+        });
+      } catch (err) {
+        document.execCommand('copy');
+        alert('WhatsApp message copied to clipboard!');
+      }
+    }
+
+    function openWhatsAppChat(text) {
+      var url = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(text);
+      window.open(url, '_blank');
+    }
+
+    function openWhatsAppModal() {
+      var payload = gatherPayload();
+      var text = generateClientWhatsAppText(payload, currentCalcResult, null);
+      showSuccessModal("DRAFT-PREVIEW", {
+        pdfUrl: null,
+        downloadUrl: null,
+        htmlContent: '',
+        whatsAppMessage: text
+      });
+    }
+
+    function resetForm() {
+      if (confirm('Clear form and reset all inputs?')) {
+        document.querySelector('#hotelsTable tbody').innerHTML = '';
+        document.querySelector('#transfersTable tbody').innerHTML = '';
+        document.querySelector('#sightseeingTable tbody').innerHTML = '';
+        addHotelRow();
+        addTransferRow();
+        addSightseeingRow();
+        recalculate();
+      }
+    }
+  </script>
+
+</body>
+</html>
