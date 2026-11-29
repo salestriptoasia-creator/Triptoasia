@@ -13,18 +13,90 @@ import hashlib
 import secrets
 from datetime import datetime, date
 
+import tempfile
+import shutil
+
 def json_serial(obj):
     """JSON serializer for objects not serializable by default json code (date, datetime, etc.)"""
     if isinstance(obj, (datetime, date)):
         return obj.strftime("%Y-%m-%d") if isinstance(obj, date) and not isinstance(obj, datetime) else obj.isoformat()
     return str(obj)
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "triptoasia.db")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_DB_PATH = os.path.join(BASE_DIR, "triptoasia.db")
+_RESOLVED_DB_PATH = None
+
+def get_db_path():
+    """Resolves the best writable database path, handling Streamlit Cloud read-only mounts gracefully."""
+    global _RESOLVED_DB_PATH
+    if _RESOLVED_DB_PATH:
+        return _RESOLVED_DB_PATH
+
+    env_path = os.environ.get("TRIPTOASIA_DB_PATH")
+    if env_path:
+        _RESOLVED_DB_PATH = env_path
+        return _RESOLVED_DB_PATH
+
+    # Test if repository directory can create/write SQLite files
+    try:
+        if os.path.exists(DEFAULT_DB_PATH):
+            if os.access(DEFAULT_DB_PATH, os.R_OK | os.W_OK):
+                # Verify we can actually open it for writing
+                test_conn = sqlite3.connect(DEFAULT_DB_PATH, timeout=5.0)
+                test_conn.execute("CREATE TABLE IF NOT EXISTS _write_test (id INTEGER PRIMARY KEY)")
+                test_conn.commit()
+                test_conn.close()
+                _RESOLVED_DB_PATH = DEFAULT_DB_PATH
+                return _RESOLVED_DB_PATH
+        else:
+            # Check if directory allows file creation
+            test_file = os.path.join(BASE_DIR, ".write_test_tmp")
+            with open(test_file, "w") as f:
+                f.write("test")
+            os.remove(test_file)
+            _RESOLVED_DB_PATH = DEFAULT_DB_PATH
+            return _RESOLVED_DB_PATH
+    except Exception as e:
+        print(f"[database.py] Primary DB path {DEFAULT_DB_PATH} not writable: {e}. Switching to temp directory fallback.")
+
+    # Fallback to user-writable temp directory (Streamlit Cloud sandbox)
+    fallback_dir = os.path.join(tempfile.gettempdir(), "triptoasia_db")
+    os.makedirs(fallback_dir, exist_ok=True)
+    fallback_path = os.path.join(fallback_dir, "triptoasia.db")
+    if not os.path.exists(fallback_path) and os.path.exists(DEFAULT_DB_PATH):
+        try:
+            shutil.copy2(DEFAULT_DB_PATH, fallback_path)
+            print(f"[database.py] Seeded database copied to fallback: {fallback_path}")
+        except Exception as ce:
+            print(f"[database.py] Could not copy existing DB to fallback: {ce}")
+
+    _RESOLVED_DB_PATH = fallback_path
+    return _RESOLVED_DB_PATH
+
+DB_PATH = get_db_path()
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    target_path = get_db_path()
+    try:
+        conn = sqlite3.connect(target_path, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+        except Exception:
+            pass
+        return conn
+    except sqlite3.OperationalError as e:
+        # If locked or read-only error persists, attempt tempdir fallback
+        fallback_path = os.path.join(tempfile.gettempdir(), "triptoasia_db", "triptoasia.db")
+        os.makedirs(os.path.dirname(fallback_path), exist_ok=True)
+        if target_path != fallback_path and os.path.exists(target_path) and not os.path.exists(fallback_path):
+            try:
+                shutil.copy2(target_path, fallback_path)
+            except Exception:
+                pass
+        conn = sqlite3.connect(fallback_path, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
 
 def init_db():
     conn = get_connection()
@@ -402,9 +474,16 @@ def init_db():
     ''')
     
     conn.commit()
-    seed_initial_data(conn)
-    seed_initial_users(conn)
-    conn.close()
+    try:
+        seed_initial_data(conn)
+    except Exception as e:
+        print(f"Warning: seed_initial_data error: {e}")
+    try:
+        seed_initial_users(conn)
+    except Exception as e:
+        print(f"Warning: seed_initial_users error: {e}")
+    finally:
+        conn.close()
 
 def seed_initial_data(conn):
     try:
@@ -680,25 +759,56 @@ def seed_initial_users(conn):
 
 def authenticate_user(username, password):
     """Authenticates a user. Returns user dictionary if valid and active, else None."""
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE username = ? AND status = 'Active'", (username.strip(),))
-    row = c.fetchone()
-    if not row:
+    try:
+        conn = get_connection()
+        c = conn.cursor()
+        c.execute("SELECT * FROM users WHERE username = ? AND status = 'Active'", (username.strip(),))
+        row = c.fetchone()
+        if not row:
+            # If user not found, check if users table is empty and seed if needed
+            c.execute("SELECT COUNT(*) FROM users")
+            if c.fetchone()[0] == 0:
+                seed_initial_users(conn)
+                c.execute("SELECT * FROM users WHERE username = ? AND status = 'Active'", (username.strip(),))
+                row = c.fetchone()
+                
+        if not row:
+            conn.close()
+            return None
+            
+        user_dict = dict(row)
+        if verify_password(password, user_dict["salt"], user_dict["password_hash"]):
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            c.execute("UPDATE users SET last_login = ? WHERE user_id = ?", (now_str, user_dict["user_id"]))
+            conn.commit()
+            conn.close()
+            user_dict.pop("password_hash", None)
+            user_dict.pop("salt", None)
+            user_dict["last_login"] = now_str
+            return user_dict
         conn.close()
         return None
-    user_dict = dict(row)
-    if verify_password(password, user_dict["salt"], user_dict["password_hash"]):
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        c.execute("UPDATE users SET last_login = ? WHERE user_id = ?", (now_str, user_dict["user_id"]))
-        conn.commit()
+    except sqlite3.OperationalError as oe:
+        # If table doesn't exist, re-init and retry
+        print(f"[database.py] authenticate_user operational error: {oe}. Re-initializing database.")
+        init_db()
+        conn = get_connection()
+        c = conn.cursor()
+        c.execute("SELECT * FROM users WHERE username = ? AND status = 'Active'", (username.strip(),))
+        row = c.fetchone()
+        if row:
+            user_dict = dict(row)
+            if verify_password(password, user_dict["salt"], user_dict["password_hash"]):
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                c.execute("UPDATE users SET last_login = ? WHERE user_id = ?", (now_str, user_dict["user_id"]))
+                conn.commit()
+                conn.close()
+                user_dict.pop("password_hash", None)
+                user_dict.pop("salt", None)
+                user_dict["last_login"] = now_str
+                return user_dict
         conn.close()
-        user_dict.pop("password_hash", None)
-        user_dict.pop("salt", None)
-        user_dict["last_login"] = now_str
-        return user_dict
-    conn.close()
-    return None
+        return None
 
 def get_users():
     """Retrieve all users without password hashes."""

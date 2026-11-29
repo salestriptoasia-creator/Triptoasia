@@ -228,6 +228,12 @@ def render_login_page():
                         st.rerun()
 
 def main():
+    # Ensure database is healthy at startup
+    try:
+        database.init_db()
+    except Exception as dbe:
+        print(f"[app.py] Startup database init notice: {dbe}")
+
     # Check Authentication State (Module 2)
     if not st.session_state.get("authenticated", False):
         render_login_page()

@@ -33,7 +33,7 @@ for root, dirs, files in os.walk(source_dir):
         if f in exclude_files:
             continue
         ext = os.path.splitext(f)[1].lower()
-        if ext in exclude_exts:
+        if ext in exclude_exts and f != "triptoasia.db":
             continue
         src_file = os.path.join(root, f)
         dst_file = os.path.join(target_root, f)

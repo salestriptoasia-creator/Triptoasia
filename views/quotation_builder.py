@@ -46,6 +46,8 @@ def init_builder_state():
         st.session_state["sgt_rev"] = 0
     if "itin_rev" not in st.session_state:
         st.session_state["itin_rev"] = 0
+    if "date_rev" not in st.session_state:
+        st.session_state["date_rev"] = 0
         
     if "qb_start_date" not in st.session_state:
         st.session_state["qb_start_date"] = default_start
@@ -191,22 +193,24 @@ def sync_multi_city_schedule():
         d["nights"] = nts
         cur_in = d["check_out"]
         tot_nights += nts
-    st.session_state["qb_end_date"] = cur_in
-    if "input_end_date" in st.session_state:
-        st.session_state["input_end_date"] = cur_in
+    if st.session_state.get("qb_end_date") != cur_in:
+        st.session_state["qb_end_date"] = cur_in
+        st.session_state["date_rev"] = st.session_state.get("date_rev", 0) + 1
     if dests:
         st.session_state["qb_destination"] = " & ".join(d["destination"] for d in dests)
     return cur_in, tot_nights
 
 def on_start_date_change():
-    new_start = st.session_state.get("input_start_date")
+    date_rev = st.session_state.get("date_rev", 0)
+    new_start = st.session_state.get(f"input_start_date_{date_rev}")
     if new_start:
         st.session_state["qb_start_date"] = new_start
         sync_multi_city_schedule()
         sync_dates_and_pax()
 
 def on_end_date_change():
-    new_end = st.session_state.get("input_end_date")
+    date_rev = st.session_state.get("date_rev", 0)
+    new_end = st.session_state.get(f"input_end_date_{date_rev}")
     new_start = st.session_state.get("qb_start_date")
     if new_end and new_start:
         st.session_state["qb_end_date"] = new_end
@@ -215,8 +219,6 @@ def on_end_date_change():
             tot_n = max(1, (new_end - new_start).days)
             prev_n = sum(int(d.get("nights", 1)) for d in dests[:-1])
             dests[-1]["nights"] = max(1, tot_n - prev_n)
-            if f"mc_nts_{len(dests)-1}" in st.session_state:
-                st.session_state[f"mc_nts_{len(dests)-1}"] = dests[-1]["nights"]
             sync_multi_city_schedule()
         sync_dates_and_pax()
 
@@ -470,11 +472,10 @@ def load_quotation_into_builder(quote_record):
     st.session_state["trf_rev"] = st.session_state.get("trf_rev", 0) + 1
     st.session_state["sgt_rev"] = st.session_state.get("sgt_rev", 0) + 1
     st.session_state["itin_rev"] = st.session_state.get("itin_rev", 0) + 1
+    st.session_state["date_rev"] = st.session_state.get("date_rev", 0) + 1
     st.session_state["input_adults"] = st.session_state["qb_adults"]
     st.session_state["input_children"] = st.session_state["qb_children"]
     st.session_state["input_infants"] = st.session_state["qb_infants"]
-    st.session_state["input_start_date"] = st.session_state["qb_start_date"]
-    st.session_state["input_end_date"] = st.session_state["qb_end_date"]
     for idx, d in enumerate(st.session_state.get("qb_destinations", [])):
         st.session_state[f"mc_dest_{idx}"] = d.get("destination", "Bangkok")
         st.session_state[f"mc_nts_{idx}"] = d.get("nights", 2)
@@ -795,11 +796,12 @@ def render_quotation_builder():
         # Dates & Pax Row
         dcol1, dcol2, dcol3, dcol4, pcol_a, pcol_c, pcol_i, pcol_t = st.columns([1.4, 1.4, 0.7, 0.7, 0.9, 0.9, 0.9, 1.1])
         
+        date_rev = st.session_state.get("date_rev", 0)
         with dcol1:
             start_date = st.date_input(
                 "Travel Start Date",
                 value=st.session_state["qb_start_date"],
-                key="input_start_date",
+                key=f"input_start_date_{date_rev}",
                 on_change=on_start_date_change
             )
             st.session_state["qb_start_date"] = start_date
@@ -808,7 +810,7 @@ def render_quotation_builder():
             end_date = st.date_input(
                 "Return Date",
                 value=st.session_state["qb_end_date"],
-                key="input_end_date",
+                key=f"input_end_date_{date_rev}",
                 on_change=on_end_date_change
             )
             st.session_state["qb_end_date"] = end_date
