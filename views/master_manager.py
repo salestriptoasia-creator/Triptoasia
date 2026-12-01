@@ -8,6 +8,7 @@ import streamlit as st
 import pandas as pd
 import io
 import re
+from datetime import datetime
 import database
 
 MASTERS_META = [
@@ -44,6 +45,7 @@ MASTERS_META = [
             {"key": "destination", "label": "Operating Destination", "type": "text", "default": "Bangkok & Pattaya"},
             {"key": "payment_terms", "label": "Payment Terms", "type": "select", "options": ["Advance Deposit", "Credit 7 Days", "Credit 15 Days", "Credit 30 Days", "Weekly Settlement", "Advance Voucher"], "default": "Advance Deposit"},
             {"key": "bank_details", "label": "Bank Details", "type": "textarea"},
+            {"key": "is_global", "label": "Global Service (All Destinations)", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -57,13 +59,18 @@ MASTERS_META = [
         "fields": [
             {"key": "vehicle_id", "label": "Vehicle ID", "type": "id"},
             {"key": "vehicle_name", "label": "Vehicle Model / Name", "type": "text", "required": True},
-            {"key": "vehicle_category", "label": "Category", "type": "select", "options": ["Sedan", "SUV", "MPV", "Van", "Mini Bus", "Coach", "Luxury Coach"], "default": "Van"},
-            {"key": "seating_capacity", "label": "Seating Capacity (Pax)", "type": "number", "default": 10},
-            {"key": "luggage_capacity", "label": "Luggage Capacity (Bags)", "type": "number", "default": 8},
-            {"key": "destination", "label": "Base Destination", "type": "text", "default": "Bangkok"},
+            {"key": "vehicle_category", "label": "Vehicle Category", "type": "select", "options": ["Sedan", "SUV", "MPV", "Van", "Commuter", "Minibus", "Mini Bus", "Coach", "Luxury Coach"], "default": "Van"},
+            {"key": "seating_capacity", "label": "Seating Capacity (Seats)", "type": "number", "default": 10, "admin_capacity": True},
+            {"key": "recommended_passenger_capacity", "label": "Recommended Passenger Capacity (w/ Luggage)", "type": "number", "default": 8, "admin_capacity": True},
+            {"key": "max_passenger_capacity", "label": "Maximum Passenger Capacity", "type": "number", "default": 10, "admin_capacity": True},
+            {"key": "luggage_capacity", "label": "Luggage Capacity (Bags)", "type": "number", "default": 8, "admin_capacity": True},
+            {"key": "country", "label": "Country", "type": "text", "default": "Thailand"},
+            {"key": "destination", "label": "Destination", "type": "text", "default": "Bangkok"},
+            {"key": "is_global", "label": "Global Fleet (All Destinations)", "type": "bool", "default": 0},
             {"key": "air_conditioning", "label": "Air Conditioning", "type": "select", "options": ["Yes", "No"], "default": "Yes"},
             {"key": "supplier", "label": "Supplier / Fleet Partner", "type": "text", "default": "ABC Transport"},
-            {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
+            {"key": "status", "label": "Vehicle Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"},
+            {"key": "remarks", "label": "Remarks", "type": "textarea"}
         ]
     },
     {
@@ -88,6 +95,7 @@ MASTERS_META = [
             {"key": "supplier", "label": "Supplier / Contract Source", "type": "text", "default": "Hotel Direct"},
             {"key": "valid_from", "label": "Valid From (DD-MM-YYYY)", "type": "text", "default": "01-01-2026"},
             {"key": "valid_to", "label": "Valid To (DD-MM-YYYY)", "type": "text", "default": "31-12-2026"},
+            {"key": "is_global", "label": "Global (Show in All Destinations)", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -103,7 +111,7 @@ MASTERS_META = [
             {"key": "destination", "label": "Destination", "type": "text", "default": "Bangkok", "required": True},
             {"key": "pickup_location", "label": "Pickup Location", "type": "text", "required": True},
             {"key": "drop_location", "label": "Drop Location", "type": "text", "required": True},
-            {"key": "transfer_type", "label": "Transfer Type", "type": "select", "options": ["Private", "SIC (Seat In Coach)"], "default": "Private"},
+            {"key": "transfer_type", "label": "Transfer Type", "type": "select", "options": ["Private", "SIC"], "default": "Private"},
             {"key": "vehicle_name", "label": "Vehicle Name", "type": "vehicle_select", "default": "Toyota Commuter"},
             {"key": "vehicle_capacity", "label": "Vehicle Capacity (Pax)", "type": "number", "default": 10},
             {"key": "rate_per_vehicle", "label": "Rate per Vehicle (Net)", "type": "number", "default": 2500.0, "required": True},
@@ -111,6 +119,7 @@ MASTERS_META = [
             {"key": "supplier", "label": "Supplier / Fleet Partner", "type": "text", "default": "ABC Transport"},
             {"key": "valid_from", "label": "Valid From (DD-MM-YYYY)", "type": "text", "default": "01-01-2026"},
             {"key": "valid_to", "label": "Valid To (DD-MM-YYYY)", "type": "text", "default": "31-12-2026"},
+            {"key": "is_global", "label": "Global / Inter-City Service", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -125,19 +134,24 @@ MASTERS_META = [
             {"key": "sightseeing_id", "label": "Sightseeing ID", "type": "id"},
             {"key": "destination", "label": "Destination", "type": "text", "default": "Pattaya", "required": True},
             {"key": "attraction_name", "label": "Attraction / Tour Name", "type": "text", "required": True},
-            {"key": "ticket_category", "label": "Ticket Category", "type": "select", "options": ["Standard", "Premium", "VIP", "Private Tour"], "default": "Standard"},
-            {"key": "rate_basis", "label": "Rate Basis", "type": "select", "options": ["Per Person", "Per Vehicle"], "default": "Per Person"},
-            {"key": "vehicle_name", "label": "Vehicle Name (If Per Vehicle)", "type": "vehicle_select_optional", "default": "-- None / Tour Ticket Only --"},
-            {"key": "adult_rate", "label": "Adult Rate (THB)", "type": "number", "default": 800.0},
-            {"key": "child_rate", "label": "Child Rate (THB)", "type": "number", "default": 400.0},
-            {"key": "infant_rate", "label": "Infant Rate (THB)", "type": "number", "default": 0.0},
-            {"key": "vehicle_rate", "label": "Vehicle / Boat Charter Rate (THB)", "type": "number", "default": 0.0},
+            {"key": "ticket_category", "label": "Ticket Category", "type": "select", "options": ["Standard", "Premium", "VIP", "Private Tour", "SIC Tour"], "default": "Standard"},
+            {"key": "rate_basis", "label": "Pricing Mode / Rate Basis", "type": "select", "options": ["Per Person – SIC", "Private Vehicle", "Combined Pricing", "Ticket Only", "Vehicle Only", "Per Person", "Per Vehicle"], "default": "Per Person – SIC"},
+            {"key": "vehicle_category", "label": "Vehicle Category (if applicable)", "type": "select", "options": ["", "Sedan", "SUV", "MPV", "Van", "Commuter", "Minibus", "Coach"], "default": ""},
+            {"key": "vehicle_name", "label": "Vehicle Name (if applicable)", "type": "vehicle_select_optional", "default": "-- None / Tour Ticket Only --"},
+            {"key": "adult_rate", "label": "Adult Rate", "type": "number", "default": 800.0},
+            {"key": "child_rate", "label": "Child Rate", "type": "number", "default": 400.0},
+            {"key": "infant_rate", "label": "Infant Rate", "type": "number", "default": 0.0},
+            {"key": "vehicle_rate", "label": "Vehicle Rate", "type": "number", "default": 0.0},
+            {"key": "default_start_time", "label": "Default Start Time (HH:MM)", "type": "text", "default": "09:00"},
+            {"key": "default_end_time", "label": "Default End Time (HH:MM)", "type": "text", "default": "14:00"},
+            {"key": "service_description", "label": "Custom Service Description (Optional)", "type": "text", "default": ""},
             {"key": "supplier", "label": "Supplier / Operator", "type": "text", "default": "Coral Marine"},
             {"key": "currency", "label": "Currency", "type": "select", "options": ["THB", "USD", "INR", "EUR"], "default": "THB"},
             {"key": "valid_from", "label": "Valid From (DD-MM-YYYY)", "type": "text", "default": "01-01-2026"},
             {"key": "valid_to", "label": "Valid To (DD-MM-YYYY)", "type": "text", "default": "31-12-2026"},
-            {"key": "inclusions", "label": "Inclusions", "type": "text", "default": "Speedboat transfer, Lunch"},
-            {"key": "exclusions", "label": "Exclusions", "type": "text", "default": "Water Sports"},
+            {"key": "inclusions", "label": "Inclusions", "type": "text", "default": "Transfer, Admission"},
+            {"key": "exclusions", "label": "Exclusions", "type": "text", "default": "Personal Expenses"},
+            {"key": "is_global", "label": "Global Service (All Destinations)", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -157,6 +171,7 @@ MASTERS_META = [
             {"key": "half_day_rate", "label": "Half Day Rate (Net)", "type": "number", "default": 1500.0},
             {"key": "currency", "label": "Currency", "type": "select", "options": ["THB", "USD", "INR", "EUR"], "default": "THB"},
             {"key": "supplier", "label": "Guide Agency / Direct", "type": "text", "default": "Thai Guide Association"},
+            {"key": "is_global", "label": "Global Service (All Destinations)", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -176,6 +191,7 @@ MASTERS_META = [
             {"key": "net_rate", "label": "Net Rate", "type": "number", "default": 1200.0},
             {"key": "currency", "label": "Currency", "type": "select", "options": ["THB", "USD", "INR", "EUR"], "default": "THB"},
             {"key": "supplier", "label": "Supplier / Vendor", "type": "text", "default": "Airport Fast Track Service"},
+            {"key": "is_global", "label": "Global Service (All Destinations)", "type": "bool", "default": 0},
             {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
@@ -243,8 +259,12 @@ def dialog_quick_edit_record(cur_meta, record):
     table_name = cur_meta["table"]
     pk_col = cur_meta["pk_col"]
     pk_val = str(record.get(pk_col, ""))
+    user_role = (st.session_state.get("user") or {}).get("role", "Sales Executive")
+    can_edit_capacity = user_role in ("Super Admin", "Admin", "Sales Manager")
     st.write(f"Editing **{cur_meta['name']}** &bull; ID: `{pk_val}`")
-    
+    if table_name == "vehicle_master" and not can_edit_capacity:
+        st.info("ℹ️ Only authorised Administrators / Managers can modify vehicle seating capacities.")
+
     edit_data = {}
     f_cols = st.columns(2)
     for idx, f in enumerate(cur_meta["fields"]):
@@ -254,7 +274,8 @@ def dialog_quick_edit_record(cur_meta, record):
             f_label = f["label"]
             f_type = f["type"]
             cur_val = record.get(f_key, "")
-            
+            is_cap_locked = bool(f.get("admin_capacity")) and not can_edit_capacity
+
             if f_type == "id":
                 st.text_input(f"{f_label} (Primary Key)", value=str(cur_val), disabled=True, key=f"d_edit_ro_{f_key}")
                 edit_data[f_key] = cur_val
@@ -263,13 +284,30 @@ def dialog_quick_edit_record(cur_meta, record):
             elif f_type == "textarea":
                 edit_data[f_key] = st.text_area(f_label, value=str(cur_val) if cur_val is not None else "", key=f"d_edit_{f_key}")
             elif f_type == "number":
-                num_v = float(cur_val) if cur_val not in (None, "") else 0.0
-                edit_data[f_key] = st.number_input(f_label, value=num_v, key=f"d_edit_{f_key}")
+                num_v = float(cur_val) if cur_val not in (None, "") else float(f.get("default", 0.0))
+                edit_data[f_key] = st.number_input(f_label, value=num_v, disabled=is_cap_locked, key=f"d_edit_{f_key}")
+            elif f_type == "bool":
+                edit_data[f_key] = 1 if st.checkbox(f_label, value=bool(cur_val), key=f"d_edit_{f_key}") else 0
             elif f_type == "select":
                 opts = list(f.get("options", []))
-                s_idx = opts.index(cur_val) if cur_val in opts else 0
+                cur_str = str(cur_val or "")
+                if cur_str and cur_str not in opts:
+                    opts = opts + [cur_str]
+                s_idx = opts.index(cur_str) if cur_str in opts else 0
                 edit_data[f_key] = st.selectbox(f_label, opts, index=s_idx, key=f"d_edit_{f_key}")
-                
+            elif f_type in ["vehicle_select", "vehicle_select_optional"]:
+                veh_list = database.get_master_data("vehicle_master")
+                v_options = list(dict.fromkeys([v["vehicle_name"] for v in veh_list if v.get("vehicle_name")]))
+                if f_type == "vehicle_select_optional":
+                    v_options = ["-- None / Tour Ticket Only --"] + v_options
+                cur_v = str(cur_val or "")
+                if not cur_v and f_type == "vehicle_select_optional":
+                    cur_v = "-- None / Tour Ticket Only --"
+                if cur_v and cur_v not in v_options:
+                    v_options = [cur_v] + v_options
+                s_idx = v_options.index(cur_v) if cur_v in v_options else 0
+                edit_data[f_key] = st.selectbox(f_label, v_options, index=s_idx, key=f"d_edit_{f_key}")
+
     st.markdown("---")
     if st.button("💾 Save Changes", type="primary", use_container_width=True, key="btn_save_dialog_master"):
         if "vehicle_name" in edit_data:
@@ -280,7 +318,12 @@ def dialog_quick_edit_record(cur_meta, record):
                 if matched_v:
                     edit_data["vehicle_id"] = matched_v["vehicle_id"]
                     if table_name == "transfer_rate_master":
-                        edit_data["vehicle_capacity"] = matched_v.get("seating_capacity", 10)
+                        edit_data["vehicle_capacity"] = matched_v.get("recommended_passenger_capacity") or matched_v.get("seating_capacity", 10)
+            else:
+                edit_data["vehicle_name"] = ""
+                edit_data["vehicle_id"] = ""
+        if table_name == "sightseeing_rate_master":
+            edit_data["pricing_mode"] = edit_data.get("rate_basis", "Per Person – SIC")
         database.update_master_record(table_name, pk_col, pk_val, edit_data)
         st.success(f"Record {pk_val} updated successfully!")
         st.rerun()
@@ -470,6 +513,12 @@ def render_master_manager():
                         value=def_val,
                         key=f"add_{table_name}_{f_key}"
                     )
+                elif f_type == "bool":
+                    new_record_data[f_key] = 1 if st.checkbox(
+                        f_label,
+                        value=bool(f.get("default", 0)),
+                        key=f"add_{table_name}_{f_key}"
+                    ) else 0
                 elif f_type == "select":
                     opts = f.get("options", [])
                     def_val = f.get("default", opts[0] if opts else "")
@@ -517,6 +566,13 @@ def render_master_manager():
                         else:
                             new_record_data["vehicle_name"] = ""
                             new_record_data["vehicle_id"] = ""
+
+                    if table_name == "sightseeing_rate_master":
+                        new_record_data["pricing_mode"] = new_record_data.get("rate_basis", "Per Person – SIC")
+                    cur_user = (st.session_state.get("user") or {}).get("employee_name", "Admin")
+                    if table_name not in ("lead_passenger_master",):
+                        new_record_data["created_by"] = cur_user
+                    new_record_data["created_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
                     database.insert_master_record(table_name, new_record_data)
                     st.success(f"✅ Record '{pk_val}' created successfully in {cur_meta['name']}!")
@@ -584,14 +640,23 @@ def render_master_manager():
                             )
                         elif f_type == "number":
                             try:
-                                num_v = float(cur_val) if cur_val is not None else 0.0
+                                num_v = float(cur_val) if cur_val not in (None, "") else float(f.get("default", 0.0))
                             except ValueError:
                                 num_v = 0.0
+                            user_role = (st.session_state.get("user") or {}).get("role", "Sales Executive")
+                            cap_disabled = bool(f.get("admin_capacity")) and user_role not in ("Super Admin", "Admin", "Sales Manager")
                             edit_record_data[f_key] = st.number_input(
                                 f_label,
                                 value=num_v,
+                                disabled=cap_disabled,
                                 key=f"edit_{table_name}_{f_key}"
                             )
+                        elif f_type == "bool":
+                            edit_record_data[f_key] = 1 if st.checkbox(
+                                f_label,
+                                value=bool(cur_val),
+                                key=f"edit_{table_name}_{f_key}"
+                            ) else 0
                         elif f_type == "select":
                             opts = f.get("options", [])
                             cur_v_str = str(cur_val or "")

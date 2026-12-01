@@ -616,12 +616,73 @@ def render_settings():
             """)
             
         st.markdown("---")
-        if st.button("💾 Save Operating Defaults", type="primary"):
+        st.markdown("### 🔔 Automated Vendor Reconfirmation Reminder Configuration")
+        st.caption("Configure lead time (4 or 5 days prior to service date), daily run schedule, and optional Email / WhatsApp Business API delivery channels.")
+
+        rcol1, rcol2 = st.columns(2)
+        with rcol1:
+            rem_days_opts = [4, 5]
+            cur_rem_days = int(settings.get("REMINDER_DAYS_BEFORE", 5) or 5)
+            d_rem_days = st.selectbox(
+                "Vendor Reconfirmation Lead Time (Days Before Service)",
+                rem_days_opts,
+                index=rem_days_opts.index(cur_rem_days) if cur_rem_days in rem_days_opts else 1
+            )
+            d_rem_time = st.text_input(
+                "Daily Reminder Run Time (HH:MM, 24-hour)",
+                value=settings.get("REMINDER_RUN_TIME", "09:00")
+            )
+            st.markdown("#### 📧 Email Reminders (SMTP — Optional)")
+            d_email_en = st.checkbox(
+                "Enable Email Reminder Delivery",
+                value=str(settings.get("REMINDER_EMAIL_ENABLED", "false")).lower() in ("1", "true", "yes")
+            )
+            d_smtp_host = st.text_input("SMTP Server Host", value=settings.get("SMTP_HOST", ""), placeholder="e.g. smtp.gmail.com")
+            d_smtp_port = st.text_input("SMTP Port", value=settings.get("SMTP_PORT", "587"))
+            d_smtp_user = st.text_input("SMTP Username", value=settings.get("SMTP_USER", ""))
+            d_smtp_pwd = st.text_input("SMTP App Password", value=settings.get("SMTP_PASSWORD", ""), type="password")
+            d_smtp_from = st.text_input("From Email", value=settings.get("SMTP_FROM_EMAIL", ""))
+            d_notify_email = st.text_input("Operations Notification Recipient Email", value=settings.get("REMINDER_NOTIFY_EMAIL", ""))
+
+        with rcol2:
+            st.markdown("#### 💬 WhatsApp Business API (Optional)")
+            d_wa_en = st.checkbox(
+                "Enable WhatsApp Business API Delivery",
+                value=str(settings.get("WHATSAPP_API_ENABLED", "false")).lower() in ("1", "true", "yes")
+            )
+            d_wa_url = st.text_input(
+                "WhatsApp Cloud API Messages Endpoint URL",
+                value=settings.get("WHATSAPP_API_URL", ""),
+                placeholder="https://graph.facebook.com/v19.0/<PHONE_NUMBER_ID>/messages"
+            )
+            d_wa_token = st.text_input("WhatsApp API Bearer Token", value=settings.get("WHATSAPP_API_TOKEN", ""), type="password")
+            d_wa_phone = st.text_input("Operations Notification WhatsApp Number", value=settings.get("WHATSAPP_NOTIFY_PHONE", ""), placeholder="e.g. 66661136121")
+            st.info(
+                "📌 **Honest Delivery Policy:** In-App notifications are always active. "
+                "Email and WhatsApp API reminders are only dispatched when valid credentials are configured above "
+                "(or via environment secrets) and external scheduler `reminder_scheduler.py` is run."
+            )
+
+        st.markdown("---")
+        if st.button("💾 Save Operating Defaults & Reminder Settings", type="primary"):
             database.update_setting("DEFAULT_CURRENCY", d_cur)
             database.update_setting("DEFAULT_MARKUP", d_markup)
             database.update_setting("DEFAULT_ROUNDING", d_round)
             database.update_setting("DEFAULT_ISSUING_OFFICE", d_office)
-            st.success("Operating defaults updated successfully!")
+            database.update_setting("REMINDER_DAYS_BEFORE", str(d_rem_days))
+            database.update_setting("REMINDER_RUN_TIME", d_rem_time.strip() or "09:00")
+            database.update_setting("REMINDER_EMAIL_ENABLED", "true" if d_email_en else "false")
+            database.update_setting("SMTP_HOST", d_smtp_host.strip())
+            database.update_setting("SMTP_PORT", d_smtp_port.strip() or "587")
+            database.update_setting("SMTP_USER", d_smtp_user.strip())
+            database.update_setting("SMTP_PASSWORD", d_smtp_pwd)
+            database.update_setting("SMTP_FROM_EMAIL", d_smtp_from.strip())
+            database.update_setting("REMINDER_NOTIFY_EMAIL", d_notify_email.strip())
+            database.update_setting("WHATSAPP_API_ENABLED", "true" if d_wa_en else "false")
+            database.update_setting("WHATSAPP_API_URL", d_wa_url.strip())
+            database.update_setting("WHATSAPP_API_TOKEN", d_wa_token)
+            database.update_setting("WHATSAPP_NOTIFY_PHONE", d_wa_phone.strip())
+            st.success("Operating defaults and vendor reminder settings updated successfully!")
             st.rerun()
 
     # =========================================================================

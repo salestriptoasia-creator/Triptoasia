@@ -10,8 +10,9 @@ import json
 import os
 import time
 import hashlib
+import re
 import secrets
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 import tempfile
 import shutil
@@ -385,9 +386,17 @@ def init_db():
     )
     ''')
 
-    # Ensure schema migrations on existing database
-    existing_quote_cols = [r[1] for r in c.execute("PRAGMA table_info(quotations)").fetchall()]
-    for col, ctype in [
+    # Ensure schema migrations on existing database (safe additive ALTER TABLE only)
+    def _ensure_columns(table_name, cols_spec):
+        existing_cols = [r[1] for r in c.execute(f"PRAGMA table_info({table_name})").fetchall()]
+        for col, ctype in cols_spec:
+            if col not in existing_cols:
+                try:
+                    c.execute(f"ALTER TABLE {table_name} ADD COLUMN {col} {ctype}")
+                except Exception:
+                    pass
+
+    _ensure_columns("quotations", [
         ("is_deleted", "INTEGER DEFAULT 0"),
         ("deleted_at", "TEXT"),
         ("deleted_by", "TEXT"),
@@ -395,20 +404,114 @@ def init_db():
         ("modified_by", "TEXT"),
         ("parent_quote_id", "TEXT"),
         ("version_notes", "TEXT")
-    ]:
-        if col not in existing_quote_cols:
-            try:
-                c.execute(f"ALTER TABLE quotations ADD COLUMN {col} {ctype}")
-            except Exception:
-                pass
-                
-    # Ensure vehicle_name in transfer_rate_master & sightseeing_rate_master
-    existing_trf_cols = [r[1] for r in c.execute("PRAGMA table_info(transfer_rate_master)").fetchall()]
-    if "vehicle_name" not in existing_trf_cols:
+    ])
+
+    _ensure_columns("destination_master", [
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("supplier_master", [
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("vehicle_master", [
+        ("recommended_passenger_capacity", "INTEGER"),
+        ("max_passenger_capacity", "INTEGER"),
+        ("country", "TEXT DEFAULT 'Thailand'"),
+        ("remarks", "TEXT"),
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("hotel_rate_master", [
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("transfer_rate_master", [
+        ("vehicle_name", "TEXT"),
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("sightseeing_rate_master", [
+        ("vehicle_name", "TEXT"),
+        ("pricing_mode", "TEXT"),
+        ("vehicle_category", "TEXT"),
+        ("default_start_time", "TEXT DEFAULT '09:00'"),
+        ("default_end_time", "TEXT DEFAULT '13:00'"),
+        ("service_description", "TEXT"),
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("guide_rate_master", [
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("extra_service_master", [
+        ("is_global", "INTEGER DEFAULT 0"),
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    _ensure_columns("agent_markup_master", [
+        ("created_by", "TEXT"),
+        ("created_at", "TEXT")
+    ])
+
+    # Backfill vehicle_master recommended & max passenger capacities safely
+    try:
+        c.execute("""
+            UPDATE vehicle_master
+            SET max_passenger_capacity = seating_capacity
+            WHERE max_passenger_capacity IS NULL OR max_passenger_capacity <= 0
+        """)
+        c.execute("""
+            UPDATE vehicle_master
+            SET recommended_passenger_capacity = CASE
+                WHEN seating_capacity >= 30 THEN seating_capacity - 5
+                WHEN seating_capacity >= 15 THEN seating_capacity - 2
+                WHEN seating_capacity >= 9 THEN seating_capacity - 2
+                WHEN seating_capacity >= 5 THEN seating_capacity - 1
+                ELSE seating_capacity
+            END
+            WHERE recommended_passenger_capacity IS NULL OR recommended_passenger_capacity <= 0
+        """)
+        c.execute("""
+            UPDATE vehicle_master
+            SET country = 'Thailand'
+            WHERE country IS NULL OR TRIM(country) = ''
+        """)
+    except Exception:
+        pass
+
+    # Backfill global flags for services applicable across all destinations
+    for tbl in ("vehicle_master", "hotel_rate_master", "transfer_rate_master",
+                "sightseeing_rate_master", "guide_rate_master", "extra_service_master", "supplier_master"):
         try:
-            c.execute("ALTER TABLE transfer_rate_master ADD COLUMN vehicle_name TEXT")
+            c.execute(f"""
+                UPDATE {tbl}
+                SET is_global = 1
+                WHERE is_global IS NULL OR (
+                    is_global = 0 AND (
+                        LOWER(COALESCE(destination, '')) LIKE '%all%'
+                        OR LOWER(COALESCE(destination, '')) LIKE '%global%'
+                    )
+                )
+            """)
         except Exception:
             pass
+
     try:
         c.execute("""
             UPDATE transfer_rate_master 
@@ -418,12 +521,6 @@ def init_db():
     except Exception:
         pass
 
-    existing_sgt_cols = [r[1] for r in c.execute("PRAGMA table_info(sightseeing_rate_master)").fetchall()]
-    if "vehicle_name" not in existing_sgt_cols:
-        try:
-            c.execute("ALTER TABLE sightseeing_rate_master ADD COLUMN vehicle_name TEXT")
-        except Exception:
-            pass
     try:
         c.execute("""
             UPDATE sightseeing_rate_master 
@@ -432,6 +529,104 @@ def init_db():
         """)
     except Exception:
         pass
+
+    # NORMALIZED QUOTATION DESTINATIONS TABLE (Module 6 & 10)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS quotation_destinations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quotation_id TEXT NOT NULL,
+        destination_sequence INTEGER NOT NULL DEFAULT 1,
+        destination_id TEXT,
+        destination_name TEXT NOT NULL,
+        nights INTEGER NOT NULL DEFAULT 1,
+        check_in_date TEXT,
+        check_out_date TEXT
+    )
+    ''')
+
+    # NORMALIZED QUOTATION SIGHTSEEING TABLE (Module 1, 4 & 10)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS quotation_sightseeing (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quotation_id TEXT NOT NULL,
+        destination_id TEXT,
+        destination_name TEXT,
+        attraction_name TEXT NOT NULL,
+        activity_date TEXT,
+        start_time TEXT,
+        end_time TEXT,
+        duration_minutes INTEGER DEFAULT 0,
+        pricing_basis TEXT,
+        vehicle_id TEXT,
+        vehicle_type TEXT,
+        vehicle_quantity INTEGER DEFAULT 0,
+        service_description TEXT,
+        master_record_id TEXT
+    )
+    ''')
+
+    # VENDOR DUTY SHEET TABLE (Module 9 & 10)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_duty_sheets (
+        duty_sheet_id TEXT PRIMARY KEY,
+        booking_id TEXT NOT NULL,
+        quotation_id TEXT NOT NULL,
+        service_id TEXT,
+        service_category TEXT NOT NULL,
+        service_type TEXT,
+        travel_date TEXT NOT NULL,
+        destination TEXT,
+        passenger_name TEXT,
+        adults INTEGER DEFAULT 0,
+        children INTEGER DEFAULT 0,
+        infants INTEGER DEFAULT 0,
+        activity_attraction TEXT,
+        hotel_name TEXT,
+        pickup_location TEXT,
+        drop_location TEXT,
+        pickup_time TEXT,
+        end_time TEXT,
+        vehicle_type TEXT,
+        vehicle_quantity INTEGER DEFAULT 0,
+        vendor_id TEXT,
+        vendor_name TEXT,
+        vendor_contact TEXT,
+        vendor_cost REAL DEFAULT 0.0,
+        customer_selling_price REAL DEFAULT 0.0,
+        currency TEXT DEFAULT 'THB',
+        booking_status TEXT DEFAULT 'Confirmed',
+        vendor_confirmation_status TEXT DEFAULT 'Not Contacted',
+        payment_status TEXT DEFAULT 'Pending',
+        assigned_staff TEXT DEFAULT 'Operations Desk',
+        reminder_date TEXT,
+        last_reminder_sent_at TEXT,
+        checklist_json TEXT,
+        exception_approved INTEGER DEFAULT 0,
+        exception_reason TEXT,
+        exception_by TEXT,
+        remarks TEXT,
+        created_at TEXT,
+        updated_at TEXT
+    )
+    ''')
+
+    # REMINDER HISTORY TABLE (Module 9 & 10)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS reminder_history (
+        reminder_id TEXT PRIMARY KEY,
+        duty_sheet_id TEXT NOT NULL,
+        booking_id TEXT,
+        reminder_type TEXT NOT NULL,
+        recipient TEXT,
+        message TEXT,
+        scheduled_at TEXT,
+        sent_at TEXT,
+        delivery_status TEXT DEFAULT 'Pending',
+        retry_count INTEGER DEFAULT 0,
+        error_message TEXT,
+        created_at TEXT
+    )
+    ''')
     
     # SETTINGS TABLE
     c.execute('''
@@ -713,6 +908,28 @@ def seed_initial_data(conn):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, regs)
 
+        # Ensure operational reminder defaults exist even on existing databases
+        reminder_defaults = [
+            ("REMINDER_DAYS_BEFORE", "5"),
+            ("REMINDER_RUN_TIME", "09:00"),
+            ("REMINDER_EMAIL_ENABLED", "false"),
+            ("SMTP_HOST", ""),
+            ("SMTP_PORT", "587"),
+            ("SMTP_USER", ""),
+            ("SMTP_PASSWORD", ""),
+            ("SMTP_FROM_EMAIL", ""),
+            ("REMINDER_NOTIFY_EMAIL", ""),
+            ("WHATSAPP_API_ENABLED", "false"),
+            ("WHATSAPP_API_URL", ""),
+            ("WHATSAPP_API_TOKEN", ""),
+            ("WHATSAPP_PHONE_NUMBER_ID", ""),
+            ("WHATSAPP_NOTIFY_PHONE", "")
+        ]
+        c.executemany("""
+            INSERT OR IGNORE INTO system_settings (setting_key, setting_val)
+            VALUES (?, ?)
+        """, reminder_defaults)
+
         # 14. Check lead_passenger_master (Blank by default - user creates via Quotation Builder or Master Sheet)
         
         conn.commit()
@@ -977,6 +1194,10 @@ def save_quotation(quote_payload, calc_result, status="Draft", custom_quote_id=N
     ))
     
     conn.commit()
+    try:
+        sync_quotation_normalized_rows(new_quote_id, quote_payload, calc_result, conn=conn)
+    except Exception as se:
+        print(f"[database.py] sync_quotation_normalized_rows notice: {se}")
     conn.close()
     return new_quote_id
 
@@ -1048,6 +1269,10 @@ def update_existing_quotation(quote_id, quote_payload, calc_result, status=None,
     
     c.execute(query, params)
     conn.commit()
+    try:
+        sync_quotation_normalized_rows(quote_id, quote_payload, calc_result, conn=conn)
+    except Exception as se:
+        print(f"[database.py] sync_quotation_normalized_rows notice: {se}")
     conn.close()
     return quote_id
 
@@ -1156,12 +1381,6 @@ def get_quotation_versions(base_id):
                 r["details"] = json.loads(r["payload_json"])
             except Exception:
                 r["details"] = {}
-    return rows
-    params.append(limit)
-    
-    c.execute(query, params)
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
     return rows
 
 def get_quotation_by_id(quote_id):
@@ -1454,6 +1673,1002 @@ def get_sync_history(limit=50):
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
     return rows
+
+
+# =========================================================================
+# MASTER DATA SAVE, DUPLICATE PREVENTION & DESTINATION FILTERING (Modules 2 & 5)
+# =========================================================================
+
+MASTER_SAVE_CONFIG = {
+    "destination": {
+        "table": "destination_master",
+        "pk_col": "destination_id",
+        "prefix": "DST",
+        "required": ["destination_name"],
+        "dup_keys": ["destination_name"]
+    },
+    "hotel": {
+        "table": "hotel_rate_master",
+        "pk_col": "hotel_id",
+        "prefix": "HTL",
+        "required": ["hotel_name", "destination", "room_type"],
+        "dup_keys": ["hotel_name", "destination", "room_type"]
+    },
+    "transfer": {
+        "table": "transfer_rate_master",
+        "pk_col": "transfer_id",
+        "prefix": "TRF",
+        "required": ["destination", "pickup_location", "drop_location"],
+        "dup_keys": ["pickup_location", "drop_location", "vehicle_name", "transfer_type"]
+    },
+    "sightseeing": {
+        "table": "sightseeing_rate_master",
+        "pk_col": "sightseeing_id",
+        "prefix": "SGT",
+        "required": ["attraction_name", "destination"],
+        "dup_keys": ["attraction_name", "destination", "rate_basis"]
+    },
+    "vehicle": {
+        "table": "vehicle_master",
+        "pk_col": "vehicle_id",
+        "prefix": "VEH",
+        "required": ["vehicle_name", "vehicle_category", "seating_capacity"],
+        "dup_keys": ["vehicle_name", "vehicle_category", "destination"]
+    },
+    "supplier": {
+        "table": "supplier_master",
+        "pk_col": "supplier_id",
+        "prefix": "SUP",
+        "required": ["supplier_name", "service_type"],
+        "dup_keys": ["supplier_name", "destination"]
+    },
+    "guide": {
+        "table": "guide_rate_master",
+        "pk_col": "guide_id",
+        "prefix": "GUD",
+        "required": ["destination", "language", "service_type"],
+        "dup_keys": ["destination", "language", "service_type"]
+    },
+    "extra_service": {
+        "table": "extra_service_master",
+        "pk_col": "service_id",
+        "prefix": "EXT",
+        "required": ["destination", "service_name", "category"],
+        "dup_keys": ["destination", "service_name"]
+    }
+}
+
+
+def get_next_master_id(table_name, pk_col, prefix, conn=None):
+    """Generates next unique sequential Master ID (e.g. HTL0007, SGT0007)."""
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
+    c = conn.cursor()
+    c.execute(f"SELECT {pk_col} FROM {table_name}")
+    max_num = 0
+    for r in c.fetchall():
+        val = str(r[0] or "")
+        m = re.search(r"(\d+)$", val)
+        if m:
+            n = int(m.group(1))
+            if n > max_num:
+                max_num = n
+    if own_conn:
+        conn.close()
+    return f"{prefix}{max_num + 1:04d}"
+
+
+def save_item_to_master(master_type, data, created_by="User"):
+    """
+    Validates mandatory fields, prevents duplicate records, generates a unique master ID,
+    records created_by & created_at, and saves immediately into the appropriate master table.
+    Returns dict: {"ok": bool, "id": str|None, "duplicate": bool, "message": str}
+    """
+    mtype = str(master_type or "").strip().lower()
+    cfg = MASTER_SAVE_CONFIG.get(mtype)
+    if not cfg:
+        return {"ok": False, "id": None, "duplicate": False, "message": f"Unsupported master type: {master_type}"}
+
+    table = cfg["table"]
+    pk_col = cfg["pk_col"]
+    prefix = cfg["prefix"]
+
+    # Validate mandatory fields
+    missing = []
+    for req_field in cfg["required"]:
+        v = data.get(req_field)
+        if v is None or (isinstance(v, str) and not v.strip()):
+            missing.append(req_field.replace("_", " ").title())
+    if missing:
+        return {
+            "ok": False,
+            "id": None,
+            "duplicate": False,
+            "message": f"Missing mandatory field(s): {', '.join(missing)}"
+        }
+
+    conn = get_connection()
+    c = conn.cursor()
+
+    # Fetch table columns so we only write valid columns
+    table_cols = [r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
+
+    # Check for duplicates (case-insensitive trimmed comparison across dup_keys)
+    existing_rows = [dict(r) for r in c.execute(f"SELECT * FROM {table}").fetchall()]
+    dup_keys = [k for k in cfg["dup_keys"] if k in table_cols]
+    for ex in existing_rows:
+        matched = True
+        for dk in dup_keys:
+            v_new = str(data.get(dk, "") or "").strip().lower()
+            v_ex = str(ex.get(dk, "") or "").strip().lower()
+            if v_new != v_ex:
+                matched = False
+                break
+        if matched and dup_keys:
+            conn.close()
+            return {
+                "ok": False,
+                "id": ex.get(pk_col),
+                "duplicate": True,
+                "message": f"Record already exists in {table} (ID: {ex.get(pk_col)})."
+            }
+
+    # Build sanitized record
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    new_id = data.get(pk_col) or get_next_master_id(table, pk_col, prefix, conn=conn)
+    rec = dict(data)
+    rec[pk_col] = new_id
+    if "status" in table_cols and not rec.get("status"):
+        rec["status"] = "Active"
+    if "created_by" in table_cols:
+        rec["created_by"] = created_by or "User"
+    if "created_at" in table_cols:
+        rec["created_at"] = now_str
+
+    # Table-specific sane defaults so NOT NULL constraints are satisfied
+    if mtype == "destination":
+        rec.setdefault("country", "Thailand")
+    elif mtype == "hotel":
+        rec.setdefault("meal_plan", "Breakfast")
+        rec.setdefault("room_rate", float(rec.get("room_rate") or 0.0))
+        rec.setdefault("currency", "THB")
+        rec.setdefault("occupancy", "2 Adults")
+        rec.setdefault("valid_from", "01-01-2026")
+        rec.setdefault("valid_to", "31-12-2026")
+    elif mtype == "transfer":
+        rec.setdefault("transfer_type", "Private")
+        rec.setdefault("rate_per_vehicle", float(rec.get("rate_per_vehicle") or 0.0))
+        rec.setdefault("vehicle_capacity", int(rec.get("vehicle_capacity") or 10))
+        rec.setdefault("currency", "THB")
+        rec.setdefault("valid_from", "01-01-2026")
+        rec.setdefault("valid_to", "31-12-2026")
+    elif mtype == "sightseeing":
+        rec.setdefault("ticket_category", "Standard")
+        rec.setdefault("rate_basis", rec.get("pricing_mode") or "Per Person – SIC")
+        rec.setdefault("pricing_mode", rec.get("rate_basis") or "Per Person – SIC")
+        rec.setdefault("adult_rate", float(rec.get("adult_rate") or 0.0))
+        rec.setdefault("child_rate", float(rec.get("child_rate") or 0.0))
+        rec.setdefault("infant_rate", float(rec.get("infant_rate") or 0.0))
+        rec.setdefault("vehicle_rate", float(rec.get("vehicle_rate") or 0.0))
+        rec.setdefault("currency", "THB")
+        rec.setdefault("valid_from", "01-01-2026")
+        rec.setdefault("valid_to", "31-12-2026")
+    elif mtype == "vehicle":
+        cap = int(rec.get("seating_capacity") or 4)
+        rec["seating_capacity"] = cap
+        rec.setdefault("max_passenger_capacity", cap)
+        rec.setdefault("recommended_passenger_capacity", max(1, cap - 1) if cap >= 5 else cap)
+        rec.setdefault("luggage_capacity", max(1, cap - 2) if cap >= 4 else 2)
+        rec.setdefault("country", "Thailand")
+        rec.setdefault("air_conditioning", "Yes")
+    elif mtype == "guide":
+        rec.setdefault("full_day_rate", float(rec.get("full_day_rate") or 2500.0))
+        rec.setdefault("half_day_rate", float(rec.get("half_day_rate") or 1500.0))
+        rec.setdefault("currency", "THB")
+    elif mtype == "extra_service":
+        rec.setdefault("rate_basis", "Per Person")
+        rec.setdefault("net_rate", float(rec.get("net_rate") or 0.0))
+        rec.setdefault("currency", "THB")
+
+    # Keep only valid columns for INSERT
+    filtered = {k: v for k, v in rec.items() if k in table_cols}
+    cols = list(filtered.keys())
+    placeholders = ["?"] * len(cols)
+    sql = f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(placeholders)})"
+    try:
+        c.execute(sql, list(filtered.values()))
+        conn.commit()
+        conn.close()
+        return {"ok": True, "id": new_id, "duplicate": False, "message": f"Saved to Master Data (ID: {new_id})."}
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        return {"ok": False, "id": None, "duplicate": False, "message": f"Database error: {str(e)}"}
+
+
+def filter_master_by_destination(records, selected_destinations, include_global=True, is_transfer=False):
+    """
+    Filters master records by one or more selected destinations.
+    - Supports single city string, combined string ('Pattaya & Bangkok'), or list of cities.
+    - Preserves global services (is_global=1 or destination containing 'All'/'Global').
+    - For transfers (is_transfer=True), also includes inter-city routes whose pickup OR drop mentions a selected city.
+    """
+    if not records:
+        return []
+    if not selected_destinations:
+        return list(records)
+
+    cities = []
+    if isinstance(selected_destinations, str):
+        for part in re.split(r"[&,/+]+", selected_destinations):
+            p = part.strip().lower()
+            if p and p not in ("all", "thailand", "all thailand", "global"):
+                cities.append(p)
+    elif isinstance(selected_destinations, (list, tuple, set)):
+        for item in selected_destinations:
+            if isinstance(item, dict):
+                val = item.get("destination") or item.get("destination_name") or ""
+            else:
+                val = str(item or "")
+            for part in re.split(r"[&,/+]+", val):
+                p = part.strip().lower()
+                if p and p not in ("all", "thailand", "all thailand", "global"):
+                    cities.append(p)
+
+    cities = list(dict.fromkeys(cities))
+    if not cities:
+        return list(records)
+
+    filtered = []
+    for rec in records:
+        status_val = str(rec.get("status", "Active") or "Active").strip().lower()
+        if status_val == "inactive":
+            continue
+
+        dest_val = str(rec.get("destination", "") or "").strip().lower()
+        is_glob = bool(rec.get("is_global")) or dest_val in ("", "all", "all thailand", "global", "thailand") or "all " in dest_val or "global" in dest_val
+        if include_global and is_glob:
+            filtered.append(rec)
+            continue
+
+        matched = any(c in dest_val or dest_val in c for c in cities)
+        if not matched and is_transfer:
+            pickup_v = str(rec.get("pickup_location", "") or "").lower()
+            drop_v = str(rec.get("drop_location", "") or "").lower()
+            matched = any(c in pickup_v or c in drop_v for c in cities)
+
+        if matched:
+            filtered.append(rec)
+
+    return filtered
+
+
+# =========================================================================
+# NORMALIZED QUOTATION DESTINATIONS & SIGHTSEEING SYNC (Module 10)
+# =========================================================================
+
+def sync_quotation_normalized_rows(quotation_id, quote_payload, calc_result=None, conn=None):
+    """Persists ordered destinations and timed sightseeing rows into normalized tables."""
+    if not quotation_id or not isinstance(quote_payload, dict):
+        return
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
+    c = conn.cursor()
+
+    # Build destination_name -> destination_id lookup
+    dest_id_map = {}
+    try:
+        for r in c.execute("SELECT destination_id, destination_name FROM destination_master").fetchall():
+            dest_id_map[str(r[1] or "").strip().lower()] = r[0]
+    except Exception:
+        pass
+
+    # 1. Replace quotation_destinations
+    c.execute("DELETE FROM quotation_destinations WHERE quotation_id = ?", (quotation_id,))
+    dests = quote_payload.get("destinations") or []
+    if not dests and quote_payload.get("destination"):
+        s_d = str(quote_payload.get("travel_start_date", "") or "")
+        e_d = str(quote_payload.get("return_date", "") or "")
+        nts = (calc_result or {}).get("total_nights", 1) or 1
+        dests = [{"destination": quote_payload.get("destination"), "nights": nts, "check_in": s_d, "check_out": e_d, "destination_sequence": 1}]
+
+    for idx, d in enumerate(dests):
+        seq = int(d.get("destination_sequence") or (idx + 1))
+        d_name = str(d.get("destination") or d.get("destination_name") or "").strip()
+        d_id = d.get("destination_id") or dest_id_map.get(d_name.lower(), "")
+        c_in = json_serial(d.get("check_in")) if d.get("check_in") else ""
+        c_out = json_serial(d.get("check_out")) if d.get("check_out") else ""
+        c.execute("""
+            INSERT INTO quotation_destinations (
+                quotation_id, destination_sequence, destination_id, destination_name,
+                nights, check_in_date, check_out_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (quotation_id, seq, d_id, d_name, int(d.get("nights") or 1), c_in, c_out))
+
+    # 2. Replace quotation_sightseeing
+    c.execute("DELETE FROM quotation_sightseeing WHERE quotation_id = ?", (quotation_id,))
+    sgt_list = quote_payload.get("sightseeing") or []
+    for s in sgt_list:
+        d_name = str(s.get("destination") or quote_payload.get("destination") or "").strip()
+        d_id = s.get("destination_id") or dest_id_map.get(d_name.lower(), "")
+        act_date = json_serial(s.get("activity_date") or s.get("date")) if (s.get("activity_date") or s.get("date")) else ""
+        c.execute("""
+            INSERT INTO quotation_sightseeing (
+                quotation_id, destination_id, destination_name, attraction_name,
+                activity_date, start_time, end_time, duration_minutes,
+                pricing_basis, vehicle_id, vehicle_type, vehicle_quantity,
+                service_description, master_record_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            quotation_id,
+            d_id,
+            d_name,
+            str(s.get("attraction_name") or ""),
+            act_date,
+            str(s.get("start_time") or ""),
+            str(s.get("end_time") or ""),
+            int(s.get("duration_minutes") or 0),
+            str(s.get("pricing_basis") or s.get("rate_basis") or "Per Person – SIC"),
+            str(s.get("vehicle_id") or ""),
+            str(s.get("vehicle_type") or ""),
+            int(s.get("vehicle_quantity") or s.get("vehicles_required") or 0),
+            str(s.get("service_description") or ""),
+            str(s.get("master_record_id") or "")
+        ))
+
+    conn.commit()
+    if own_conn:
+        conn.close()
+
+
+def get_quotation_destinations(quotation_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM quotation_destinations WHERE quotation_id = ? ORDER BY destination_sequence ASC", (quotation_id,))
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_quotation_sightseeing(quotation_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM quotation_sightseeing WHERE quotation_id = ? ORDER BY activity_date ASC, start_time ASC", (quotation_id,))
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
+
+# =========================================================================
+# DUTY SHEET, VENDOR BOOKING & REMINDER MANAGEMENT (Modules 9 & 10)
+# =========================================================================
+
+DUTY_SERVICE_CATEGORIES = [
+    "Airport Transfers",
+    "Hotel Transfers",
+    "Inter-city Transfers",
+    "Local Transfers",
+    "Sightseeing Tours",
+    "SIC Activities",
+    "Private Tours",
+    "Attraction Tickets",
+    "Shows",
+    "Hotel Bookings",
+    "Other Services"
+]
+
+BOOKING_STATUSES = [
+    "Pending",
+    "Vendor Enquiry",
+    "Awaiting Confirmation",
+    "Confirmed",
+    "Reconfirmed",
+    "Cancelled",
+    "Completed"
+]
+
+VENDOR_CONFIRMATION_STATUSES = [
+    "Not Contacted",
+    "Contacted",
+    "Awaiting Reply",
+    "Confirmed by Vendor",
+    "Reconfirmation Required",
+    "Reconfirmed",
+    "Issue / Discrepancy"
+]
+
+PAYMENT_STATUSES = [
+    "Pending",
+    "Advance Paid",
+    "Partially Paid",
+    "Paid",
+    "Credit / Invoice",
+    "Refunded"
+]
+
+DEFAULT_RECONFIRMATION_CHECKLIST = [
+    {"key": "availability", "label": "Vendor reconfirmed availability", "checked": False},
+    {"key": "passenger_count", "label": "Passenger count confirmed", "checked": False},
+    {"key": "pickup_time", "label": "Pickup time confirmed", "checked": False},
+    {"key": "pickup_location", "label": "Pickup location confirmed", "checked": False},
+    {"key": "vehicle_type", "label": "Vehicle type confirmed", "checked": False},
+    {"key": "ticket_availability", "label": "Ticket / activity availability confirmed", "checked": False},
+    {"key": "vendor_cost", "label": "Vendor cost confirmed", "checked": False},
+    {"key": "special_requirements", "label": "Special requirements confirmed", "checked": False}
+]
+
+
+def get_default_checklist():
+    return [dict(item) for item in DEFAULT_RECONFIRMATION_CHECKLIST]
+
+
+def parse_checklist(checklist_json):
+    if not checklist_json:
+        return get_default_checklist()
+    if isinstance(checklist_json, list):
+        return checklist_json
+    try:
+        parsed = json.loads(checklist_json)
+        if isinstance(parsed, list) and parsed:
+            return parsed
+    except Exception:
+        pass
+    return get_default_checklist()
+
+
+def is_checklist_complete(checklist):
+    items = parse_checklist(checklist)
+    return bool(items) and all(bool(it.get("checked")) for it in items)
+
+
+def calculate_reminder_date(travel_date_val, days_before=None):
+    """Calculates vendor reconfirmation reminder date (default 5 days before service date, configurable 4 or 5)."""
+    if not travel_date_val:
+        return ""
+    if days_before is None:
+        try:
+            settings = get_settings()
+            days_before = int(settings.get("REMINDER_DAYS_BEFORE", 5))
+        except Exception:
+            days_before = 5
+    try:
+        if isinstance(travel_date_val, datetime):
+            d_obj = travel_date_val.date()
+        elif isinstance(travel_date_val, date):
+            d_obj = travel_date_val
+        else:
+            d_obj = datetime.strptime(str(travel_date_val).split()[0], "%Y-%m-%d").date()
+        rem_d = d_obj - timedelta(days=int(days_before))
+        return rem_d.strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+
+
+def generate_booking_id(conn=None):
+    year = datetime.now().strftime("%Y")
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT booking_id FROM vendor_duty_sheets WHERE booking_id LIKE ? ORDER BY booking_id DESC LIMIT 1", (f"BKG-{year}-%",))
+    row = c.fetchone()
+    next_num = 1
+    if row and row[0]:
+        m = re.search(r"(\d+)$", str(row[0]))
+        if m:
+            next_num = int(m.group(1)) + 1
+    if own_conn:
+        conn.close()
+    return f"BKG-{year}-{next_num:04d}"
+
+
+def generate_duty_sheet_id(conn=None):
+    year = datetime.now().strftime("%Y")
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT duty_sheet_id FROM vendor_duty_sheets WHERE duty_sheet_id LIKE ? ORDER BY duty_sheet_id DESC LIMIT 1", (f"DS-{year}-%",))
+    row = c.fetchone()
+    next_num = 1
+    if row and row[0]:
+        m = re.search(r"(\d+)$", str(row[0]))
+        if m:
+            next_num = int(m.group(1)) + 1
+    if own_conn:
+        conn.close()
+    return f"DS-{year}-{next_num:05d}"
+
+
+def _classify_transfer_category(route_text):
+    rt = str(route_text or "").lower()
+    if "airport" in rt or "bkk" in rt or "dmk" in rt or "hkt" in rt or "utp" in rt:
+        return "Airport Transfers"
+    if " to " in rt:
+        parts = rt.split(" to ", 1)
+        if any(c in parts[0] for c in ("bangkok", "pattaya", "phuket", "krabi", "chiang mai", "samui")) and any(c in parts[1] for c in ("bangkok", "pattaya", "phuket", "krabi", "chiang mai", "samui")):
+            if parts[0].split()[0] != parts[1].split()[0]:
+                return "Inter-city Transfers"
+    if "hotel" in rt:
+        return "Hotel Transfers"
+    return "Local Transfers"
+
+
+def _classify_sightseeing_category(s_item):
+    basis = str(s_item.get("pricing_basis") or s_item.get("rate_basis") or "").upper()
+    name = str(s_item.get("attraction_name") or "").lower()
+    if "show" in name or "cabaret" in name:
+        return "Shows"
+    if "SIC" in basis:
+        return "SIC Activities"
+    if "TICKET" in basis and "COMBINED" not in basis:
+        return "Attraction Tickets"
+    if "PRIVATE" in basis or "VEHICLE" in basis or "COMBINED" in basis:
+        return "Private Tours"
+    return "Sightseeing Tours"
+
+
+def _find_vendor_info(suppliers, service_hint, destination_hint=""):
+    if not suppliers:
+        return "", "", ""
+    dest_l = str(destination_hint or "").lower()
+    hint_l = str(service_hint or "").lower()
+    for sup in suppliers:
+        st_l = str(sup.get("service_type", "") or "").lower()
+        sd_l = str(sup.get("destination", "") or "").lower()
+        if hint_l in st_l and (not dest_l or dest_l in sd_l or "all" in sd_l):
+            return sup.get("supplier_id", ""), sup.get("supplier_name", ""), sup.get("phone", "") or sup.get("email", "")
+    for sup in suppliers:
+        st_l = str(sup.get("service_type", "") or "").lower()
+        if hint_l in st_l:
+            return sup.get("supplier_id", ""), sup.get("supplier_name", ""), sup.get("phone", "") or sup.get("email", "")
+    return "", "", ""
+
+
+def generate_duty_sheets_from_quotation(quotation_id, assigned_staff="Operations Desk", force_regenerate=False):
+    """
+    Generates Vendor Duty Sheet entries for every confirmed service in a quotation
+    (Hotels, Transfers, Sightseeing, Extra Services) and persists them in vendor_duty_sheets.
+    Idempotent unless force_regenerate=True.
+    Returns dict: {"ok": bool, "booking_id": str, "created_count": int, "message": str}
+    """
+    q_rec = get_quotation_by_id(quotation_id)
+    if not q_rec:
+        return {"ok": False, "booking_id": "", "created_count": 0, "message": f"Quotation {quotation_id} not found."}
+
+    conn = get_connection()
+    c = conn.cursor()
+
+    existing = c.execute("SELECT duty_sheet_id, booking_id FROM vendor_duty_sheets WHERE quotation_id = ?", (quotation_id,)).fetchall()
+    if existing and not force_regenerate:
+        bkg_id = existing[0]["booking_id"]
+        conn.close()
+        return {"ok": True, "booking_id": bkg_id, "created_count": 0, "message": f"Duty sheets already exist for {quotation_id} (Booking {bkg_id}, {len(existing)} services)."}
+
+    if existing and force_regenerate:
+        bkg_id = existing[0]["booking_id"]
+        c.execute("DELETE FROM vendor_duty_sheets WHERE quotation_id = ?", (quotation_id,))
+    else:
+        bkg_id = generate_booking_id(conn)
+
+    details = q_rec.get("details", {})
+    payload = details.get("payload", {})
+    totals = details.get("totals", {})
+    suppliers = get_master_data("supplier_master")
+    settings = get_settings()
+    try:
+        rem_days = int(settings.get("REMINDER_DAYS_BEFORE", 5))
+    except Exception:
+        rem_days = 5
+
+    cur = q_rec.get("currency") or payload.get("currency") or "THB"
+    pax_name = q_rec.get("client_name") or payload.get("client_name") or "Valued Guest"
+    adults = int(q_rec.get("adults") or payload.get("adults") or 0)
+    children = int(q_rec.get("children") or payload.get("children") or 0)
+    infants = int(q_rec.get("infants") or payload.get("infants") or 0)
+    markup_ratio = 1.0
+    if float(totals.get("total_net_cost") or 0) > 0 and float(totals.get("final_selling_price") or 0) > 0:
+        markup_ratio = float(totals["final_selling_price"]) / float(totals["total_net_cost"])
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    default_chk = json.dumps(get_default_checklist())
+    created = 0
+
+    def _insert_ds(row_dict):
+        nonlocal created
+        ds_id = generate_duty_sheet_id(conn)
+        row_dict["duty_sheet_id"] = ds_id
+        row_dict["booking_id"] = bkg_id
+        row_dict["quotation_id"] = quotation_id
+        row_dict["passenger_name"] = pax_name
+        row_dict["adults"] = adults
+        row_dict["children"] = children
+        row_dict["infants"] = infants
+        row_dict["currency"] = cur
+        row_dict.setdefault("booking_status", "Confirmed")
+        row_dict.setdefault("vendor_confirmation_status", "Not Contacted")
+        row_dict.setdefault("payment_status", "Pending")
+        row_dict.setdefault("assigned_staff", assigned_staff or "Operations Desk")
+        row_dict["reminder_date"] = calculate_reminder_date(row_dict.get("travel_date"), rem_days)
+        row_dict["checklist_json"] = default_chk
+        row_dict["exception_approved"] = 0
+        row_dict["created_at"] = now_str
+        row_dict["updated_at"] = now_str
+
+        cols = list(row_dict.keys())
+        ph = ["?"] * len(cols)
+        c.execute(f"INSERT INTO vendor_duty_sheets ({', '.join(cols)}) VALUES ({', '.join(ph)})", list(row_dict.values()))
+        created += 1
+
+    # 1. Hotels
+    for idx, h in enumerate(totals.get("hotels") or payload.get("hotels") or []):
+        h_dest = h.get("destination") or q_rec.get("destination") or ""
+        t_date = json_serial(h.get("check_in") or q_rec.get("travel_start_date"))
+        v_id, v_name, v_contact = _find_vendor_info(suppliers, "hotel", h_dest)
+        net_c = float(h.get("cost_in_base") or h.get("cost") or (float(h.get("rate") or 0) * int(h.get("rooms") or 1) * int(h.get("nights") or 1)))
+        _insert_ds({
+            "service_id": f"HTL-{idx+1}",
+            "service_category": "Hotel Bookings",
+            "service_type": f"{h.get('room_type', 'Standard')} / {h.get('meal_plan', 'Breakfast')}",
+            "travel_date": t_date,
+            "destination": h_dest,
+            "activity_attraction": f"Hotel Check-in ({h.get('nights', 1)} Nights, {h.get('rooms', 1)} Rooms)",
+            "hotel_name": h.get("hotel_name", ""),
+            "pickup_location": h.get("hotel_name", ""),
+            "drop_location": f"Check-out: {json_serial(h.get('check_out') or '')}",
+            "pickup_time": "14:00",
+            "end_time": "12:00",
+            "vehicle_type": "",
+            "vehicle_quantity": 0,
+            "vendor_id": v_id,
+            "vendor_name": v_name or h.get("supplier") or h.get("hotel_name", ""),
+            "vendor_contact": v_contact,
+            "vendor_cost": round(net_c, 2),
+            "customer_selling_price": round(net_c * markup_ratio, 2),
+            "remarks": f"Rooms: {h.get('rooms', 1)}, Nights: {h.get('nights', 1)}, Meal: {h.get('meal_plan', 'Breakfast')}"
+        })
+
+    # 2. Transfers
+    for idx, t in enumerate(totals.get("transfers") or payload.get("transfers") or []):
+        route = str(t.get("route") or "Transfer")
+        parts = route.split(" to ", 1) if " to " in route else [route, ""]
+        t_dest = t.get("destination") or q_rec.get("destination") or ""
+        t_date = json_serial(t.get("date") or q_rec.get("travel_start_date"))
+        v_id, v_name, v_contact = _find_vendor_info(suppliers, "transfer", t_dest)
+        net_c = float(t.get("cost_in_base") or t.get("cost") or (float(t.get("rate") or 0) * int(t.get("vehicles_required") or 1)))
+        _insert_ds({
+            "service_id": f"TRF-{idx+1}",
+            "service_category": _classify_transfer_category(route),
+            "service_type": t.get("service_type", "Private"),
+            "travel_date": t_date,
+            "destination": t_dest,
+            "activity_attraction": route,
+            "hotel_name": "",
+            "pickup_location": parts[0].strip(),
+            "drop_location": parts[1].strip() if len(parts) > 1 else "",
+            "pickup_time": str(t.get("pickup_time") or "09:00"),
+            "end_time": str(t.get("end_time") or ""),
+            "vehicle_type": t.get("vehicle_type") or t.get("vehicle_category") or "",
+            "vehicle_quantity": int(t.get("vehicles_required") or 1),
+            "vendor_id": v_id,
+            "vendor_name": v_name or t.get("supplier") or "Transport Vendor",
+            "vendor_contact": v_contact,
+            "vendor_cost": round(net_c, 2),
+            "customer_selling_price": round(net_c * markup_ratio, 2),
+            "remarks": f"Pax: {t.get('pax', adults + children)}, Service: {t.get('service_type', 'Private')}"
+        })
+
+    # 3. Sightseeing
+    for idx, s in enumerate(totals.get("sightseeing") or payload.get("sightseeing") or []):
+        s_dest = s.get("destination") or q_rec.get("destination") or ""
+        s_date = json_serial(s.get("activity_date") or s.get("date") or q_rec.get("travel_start_date"))
+        v_id, v_name, v_contact = _find_vendor_info(suppliers, "sightseeing", s_dest)
+        net_c = float(s.get("cost_in_base") or s.get("cost") or s.get("total_amount") or 0.0)
+        basis = str(s.get("pricing_basis") or s.get("rate_basis") or "Per Person – SIC")
+        is_sic = "SIC" in basis.upper()
+        is_ticket_only = "TICKET ONLY" in basis.upper()
+        veh_type = "" if (is_sic or is_ticket_only) else (s.get("vehicle_type") or s.get("vehicle_category") or "")
+        veh_qty = 0 if (is_sic or is_ticket_only) else int(s.get("vehicle_quantity") or s.get("vehicles_required") or 0)
+        _insert_ds({
+            "service_id": f"SGT-{idx+1}",
+            "service_category": _classify_sightseeing_category(s),
+            "service_type": s.get("service_description") or basis,
+            "travel_date": s_date,
+            "destination": s_dest,
+            "activity_attraction": s.get("attraction_name", "Sightseeing Tour"),
+            "hotel_name": "",
+            "pickup_location": f"{s_dest} Hotel Lobby",
+            "drop_location": s.get("attraction_name", ""),
+            "pickup_time": str(s.get("start_time") or "09:00"),
+            "end_time": str(s.get("end_time") or "14:00"),
+            "vehicle_type": veh_type,
+            "vehicle_quantity": veh_qty,
+            "vendor_id": v_id,
+            "vendor_name": v_name or s.get("supplier") or "Tour Operator",
+            "vendor_contact": v_contact,
+            "vendor_cost": round(net_c, 2),
+            "customer_selling_price": round(net_c * markup_ratio, 2),
+            "remarks": f"Mode: {basis} | {s.get('service_description', '')}".strip(" |")
+        })
+
+    # 4. Extra Services
+    for idx, ex in enumerate(totals.get("extra_services") or payload.get("extra_services") or []):
+        e_dest = ex.get("destination") or q_rec.get("destination") or ""
+        e_date = json_serial(ex.get("date") or q_rec.get("travel_start_date"))
+        v_id, v_name, v_contact = _find_vendor_info(suppliers, "extra", e_dest)
+        net_c = float(ex.get("cost_in_base") or ex.get("cost") or 0.0)
+        _insert_ds({
+            "service_id": f"EXT-{idx+1}",
+            "service_category": "Other Services",
+            "service_type": ex.get("category", "Extra Service"),
+            "travel_date": e_date,
+            "destination": e_dest,
+            "activity_attraction": ex.get("service_name", "Extra Service"),
+            "hotel_name": "",
+            "pickup_location": e_dest,
+            "drop_location": "",
+            "pickup_time": "",
+            "end_time": "",
+            "vehicle_type": "",
+            "vehicle_quantity": 0,
+            "vendor_id": v_id,
+            "vendor_name": v_name or ex.get("supplier") or "Service Vendor",
+            "vendor_contact": v_contact,
+            "vendor_cost": round(net_c, 2),
+            "customer_selling_price": round(net_c * markup_ratio, 2),
+            "remarks": f"Qty: {ex.get('qty', 1)}"
+        })
+
+    conn.commit()
+    conn.close()
+    return {"ok": True, "booking_id": bkg_id, "created_count": created, "message": f"Generated {created} duty sheet item(s) under Booking {bkg_id}."}
+
+
+def get_duty_sheets(filters=None):
+    filters = filters or {}
+    conn = get_connection()
+    c = conn.cursor()
+    query = "SELECT * FROM vendor_duty_sheets WHERE 1=1"
+    params = []
+
+    if filters.get("date_from"):
+        query += " AND travel_date >= ?"
+        params.append(json_serial(filters["date_from"]))
+    if filters.get("date_to"):
+        query += " AND travel_date <= ?"
+        params.append(json_serial(filters["date_to"]))
+    if filters.get("destination") and filters["destination"] != "All":
+        query += " AND LOWER(destination) LIKE ?"
+        params.append(f"%{filters['destination'].strip().lower()}%")
+    if filters.get("booking_id"):
+        query += " AND (LOWER(booking_id) LIKE ? OR LOWER(quotation_id) LIKE ? OR LOWER(passenger_name) LIKE ?)"
+        w = f"%{filters['booking_id'].strip().lower()}%"
+        params.extend([w, w, w])
+    if filters.get("vendor") and filters["vendor"] != "All":
+        query += " AND LOWER(vendor_name) LIKE ?"
+        params.append(f"%{filters['vendor'].strip().lower()}%")
+    if filters.get("service_category") and filters["service_category"] != "All":
+        query += " AND service_category = ?"
+        params.append(filters["service_category"])
+    if filters.get("vendor_confirmation_status") and filters["vendor_confirmation_status"] != "All":
+        query += " AND vendor_confirmation_status = ?"
+        params.append(filters["vendor_confirmation_status"])
+    if filters.get("booking_status") and filters["booking_status"] != "All":
+        query += " AND booking_status = ?"
+        params.append(filters["booking_status"])
+    if filters.get("assigned_staff") and filters["assigned_staff"] != "All":
+        query += " AND assigned_staff = ?"
+        params.append(filters["assigned_staff"])
+
+    query += " ORDER BY travel_date ASC, pickup_time ASC, duty_sheet_id ASC"
+    c.execute(query, params)
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    for r in rows:
+        r["checklist"] = parse_checklist(r.get("checklist_json"))
+    return rows
+
+
+def get_duty_sheet_by_id(duty_sheet_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM vendor_duty_sheets WHERE duty_sheet_id = ?", (duty_sheet_id,))
+    row = c.fetchone()
+    conn.close()
+    if not row:
+        return None
+    d = dict(row)
+    d["checklist"] = parse_checklist(d.get("checklist_json"))
+    return d
+
+
+def create_duty_sheet(data):
+    conn = get_connection()
+    c = conn.cursor()
+    table_cols = [r[1] for r in c.execute("PRAGMA table_info(vendor_duty_sheets)").fetchall()]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rec = dict(data)
+    rec["duty_sheet_id"] = rec.get("duty_sheet_id") or generate_duty_sheet_id(conn)
+    rec["booking_id"] = rec.get("booking_id") or generate_booking_id(conn)
+    rec.setdefault("quotation_id", "MANUAL")
+    rec.setdefault("service_category", "Other Services")
+    rec["travel_date"] = json_serial(rec.get("travel_date") or date.today())
+    rec["reminder_date"] = rec.get("reminder_date") or calculate_reminder_date(rec["travel_date"])
+    if "checklist" in rec and not rec.get("checklist_json"):
+        rec["checklist_json"] = json.dumps(rec.pop("checklist"))
+    rec.setdefault("checklist_json", json.dumps(get_default_checklist()))
+    rec.setdefault("booking_status", "Confirmed")
+    rec.setdefault("vendor_confirmation_status", "Not Contacted")
+    rec.setdefault("payment_status", "Pending")
+    rec.setdefault("assigned_staff", "Operations Desk")
+    rec.setdefault("created_at", now_str)
+    rec["updated_at"] = now_str
+
+    filtered = {k: v for k, v in rec.items() if k in table_cols}
+    cols = list(filtered.keys())
+    ph = ["?"] * len(cols)
+    c.execute(f"INSERT INTO vendor_duty_sheets ({', '.join(cols)}) VALUES ({', '.join(ph)})", list(filtered.values()))
+    conn.commit()
+    conn.close()
+    return rec["duty_sheet_id"]
+
+
+def update_duty_sheet(duty_sheet_id, updates, user_role="Reservation Staff", user_name="Staff"):
+    """
+    Updates a duty sheet record with strict checklist validation before allowing 'Reconfirmed' status.
+    Returns (ok: bool, message: str)
+    """
+    existing = get_duty_sheet_by_id(duty_sheet_id)
+    if not existing:
+        return False, f"Duty sheet {duty_sheet_id} not found."
+
+    upd = dict(updates)
+    if "checklist" in upd:
+        upd["checklist_json"] = json.dumps(upd.pop("checklist"))
+
+    new_vcs = upd.get("vendor_confirmation_status", existing.get("vendor_confirmation_status"))
+    new_bs = upd.get("booking_status", existing.get("booking_status"))
+    eff_checklist = parse_checklist(upd.get("checklist_json", existing.get("checklist_json")))
+    exc_approved = int(upd.get("exception_approved", existing.get("exception_approved") or 0))
+    exc_reason = str(upd.get("exception_reason", existing.get("exception_reason") or "")).strip()
+
+    # Enforce Module 9I Reconfirmation Checklist Rule
+    if new_vcs == "Reconfirmed" or new_bs == "Reconfirmed":
+        if not is_checklist_complete(eff_checklist):
+            is_authorized = user_role in ("Super Admin", "Admin", "Sales Manager")
+            if not (exc_approved == 1 and exc_reason and is_authorized):
+                return False, (
+                    "Cannot mark as Reconfirmed until all 8 Reconfirmation Checklist items are completed "
+                    "(or an authorised Admin/Manager records an approved exception with reason)."
+                )
+            upd["exception_by"] = user_name
+
+    if "travel_date" in upd and upd["travel_date"]:
+        upd["travel_date"] = json_serial(upd["travel_date"])
+        if "reminder_date" not in upd:
+            upd["reminder_date"] = calculate_reminder_date(upd["travel_date"])
+
+    upd["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    c = conn.cursor()
+    table_cols = [r[1] for r in c.execute("PRAGMA table_info(vendor_duty_sheets)").fetchall()]
+    filtered = {k: v for k, v in upd.items() if k in table_cols and k != "duty_sheet_id"}
+    if not filtered:
+        conn.close()
+        return True, "No changes applied."
+
+    set_clause = ", ".join(f"{k} = ?" for k in filtered.keys())
+    vals = list(filtered.values()) + [duty_sheet_id]
+    c.execute(f"UPDATE vendor_duty_sheets SET {set_clause} WHERE duty_sheet_id = ?", vals)
+    conn.commit()
+    conn.close()
+    return True, f"Duty sheet {duty_sheet_id} updated successfully."
+
+
+def delete_duty_sheet(duty_sheet_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("DELETE FROM vendor_duty_sheets WHERE duty_sheet_id = ?", (duty_sheet_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def get_due_reconfirmation_duty_sheets(reference_date=None):
+    """
+    Returns confirmed/pending duty sheets whose reminder_date <= reference_date <= travel_date
+    and that have not yet been Reconfirmed or Cancelled/Completed.
+    """
+    ref_d = reference_date or date.today()
+    ref_str = json_serial(ref_d)
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT * FROM vendor_duty_sheets
+        WHERE booking_status NOT IN ('Cancelled', 'Completed', 'Reconfirmed')
+          AND vendor_confirmation_status NOT IN ('Reconfirmed')
+          AND reminder_date IS NOT NULL AND reminder_date != ''
+          AND reminder_date <= ?
+          AND travel_date >= ?
+        ORDER BY travel_date ASC, pickup_time ASC
+    """, (ref_str, ref_str))
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    for r in rows:
+        r["checklist"] = parse_checklist(r.get("checklist_json"))
+    return rows
+
+
+def has_reminder_been_sent(duty_sheet_id, reminder_type, scheduled_date_str):
+    """Prevents duplicate notifications for the same duty sheet, channel, and scheduled date."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT COUNT(*) FROM reminder_history
+        WHERE duty_sheet_id = ?
+          AND reminder_type = ?
+          AND scheduled_at LIKE ?
+          AND delivery_status IN ('Sent', 'Delivered', 'Queued')
+    """, (duty_sheet_id, reminder_type, f"{scheduled_date_str}%"))
+    cnt = c.fetchone()[0]
+    conn.close()
+    return cnt > 0
+
+
+def log_reminder_history(record):
+    conn = get_connection()
+    c = conn.cursor()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rem_id = record.get("reminder_id") or f"REM-{datetime.now().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(2).upper()}"
+    c.execute("""
+        INSERT OR REPLACE INTO reminder_history (
+            reminder_id, duty_sheet_id, booking_id, reminder_type, recipient,
+            message, scheduled_at, sent_at, delivery_status, retry_count,
+            error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        rem_id,
+        record.get("duty_sheet_id", ""),
+        record.get("booking_id", ""),
+        record.get("reminder_type", "In-App"),
+        record.get("recipient", ""),
+        record.get("message", ""),
+        record.get("scheduled_at", now_str),
+        record.get("sent_at"),
+        record.get("delivery_status", "Pending"),
+        int(record.get("retry_count", 0)),
+        record.get("error_message", ""),
+        record.get("created_at", now_str)
+    ))
+    if record.get("delivery_status") in ("Sent", "Delivered") and record.get("duty_sheet_id"):
+        c.execute("""
+            UPDATE vendor_duty_sheets
+            SET last_reminder_sent_at = ?,
+                vendor_confirmation_status = CASE
+                    WHEN vendor_confirmation_status = 'Confirmed by Vendor' THEN 'Reconfirmation Required'
+                    ELSE vendor_confirmation_status
+                END
+            WHERE duty_sheet_id = ?
+        """, (record.get("sent_at") or now_str, record["duty_sheet_id"]))
+    conn.commit()
+    conn.close()
+    return rem_id
+
+
+def get_reminder_history(duty_sheet_id=None, limit=200):
+    conn = get_connection()
+    c = conn.cursor()
+    if duty_sheet_id:
+        c.execute("SELECT * FROM reminder_history WHERE duty_sheet_id = ? ORDER BY created_at DESC LIMIT ?", (duty_sheet_id, limit))
+    else:
+        c.execute("SELECT * FROM reminder_history ORDER BY created_at DESC LIMIT ?", (limit,))
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
 
 # Auto-initialize database on import
 init_db()

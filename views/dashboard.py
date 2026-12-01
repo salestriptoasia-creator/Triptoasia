@@ -48,6 +48,20 @@ def render_dashboard():
         st.metric("Confirmed Bookings", f"{confirmed_count:,}", help="Quotations accepted by agents")
     with c4:
         st.metric("Confirmed Profit (THB)", f"฿ {confirmed_profit:,.2f}", help="Total margin on confirmed bookings")
+
+    # Vendor Reconfirmation Operations Alert (Module 9F)
+    try:
+        due_reconf = database.get_due_reconfirmation_duty_sheets()
+        if due_reconf:
+            al_c1, al_c2 = st.columns([3.2, 1.0])
+            with al_c1:
+                st.warning(f"🔔 **Operations Alert:** {len(due_reconf)} confirmed service(s) require vendor reconfirmation within the 4–5 day window.")
+            with al_c2:
+                if st.button("🗓️ Open Duty Sheet", use_container_width=True, key="dash_open_duty"):
+                    st.session_state["nav_redirect"] = "🗓️ Operations: Duty Sheet & Vendors"
+                    st.rerun()
+    except Exception:
+        pass
         
     st.markdown("---")
     

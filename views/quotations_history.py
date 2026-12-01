@@ -11,6 +11,7 @@ Features:
   7. Side-by-Side Version Comparison Matrix
 """
 
+import hashlib
 import streamlit as st
 import pandas as pd
 import json
@@ -84,21 +85,29 @@ def dialog_view_quotation(quote_record):
         st.write(f"**Duration:** {quote_record.get('total_days')} Days / {quote_record.get('total_nights')} Nights")
         st.write(f"**Passengers:** {quote_record.get('adults')}A, {quote_record.get('children')}C, {quote_record.get('infants')}I")
 
-    # Accommodations
-    hotels = payload.get("hotels", [])
-    if hotels:
-        st.markdown("##### 🏨 Hotel Accommodations")
+    # Destination-Wise Stay & Accommodations (Module 6 - All destinations in sequence)
+    stay_details = models.build_destination_stay_details(
+        payload.get("destinations") or [],
+        hotels=payload.get("hotels", []),
+        start_date=payload.get("travel_start_date") or quote_record.get("travel_start_date"),
+        return_date=payload.get("return_date") or quote_record.get("return_date"),
+        fallback_destination=payload.get("destination") or quote_record.get("destination")
+    )
+    if stay_details:
+        st.markdown("##### 🏨 Destination-Wise Stay & Hotel Accommodations")
         h_rows = []
-        for h in hotels:
+        for sd in stay_details:
             h_rows.append({
-                "Hotel": h.get("hotel_name"),
-                "Room Type": h.get("room_type", "Standard"),
-                "Meal": h.get("meal_plan", "Breakfast"),
-                "Check-in": str(h.get("check_in")),
-                "Check-out": str(h.get("check_out")),
-                "Rooms": h.get("rooms", 1),
-                "Nights": h.get("nights", 1),
-                "Rate/Nt": f"{cur} {float(h.get('rate', 0)):,.2f}"
+                "Seq": sd.get("destination_sequence"),
+                "Destination": sd.get("destination"),
+                "Nights": sd.get("nights", 1),
+                "Hotel": sd.get("hotel_name"),
+                "Room Category": sd.get("room_category", "Standard"),
+                "Rooms": sd.get("rooms", 1),
+                "Meal": sd.get("meal_plan", "Breakfast"),
+                "Check-in": str(sd.get("check_in")),
+                "Check-out": str(sd.get("check_out")),
+                "Rate/Nt": f"{cur} {float(sd.get('rate', 0)):,.2f}"
             })
         st.dataframe(pd.DataFrame(h_rows), use_container_width=True)
 
@@ -112,7 +121,7 @@ def dialog_view_quotation(quote_record):
                 "Date": str(t.get("date")),
                 "Route": t.get("route"),
                 "Type": t.get("service_type", "Private"),
-                "Vehicle": f"{t.get('vehicle_category', 'Van')} ({t.get('vehicle_capacity', 9)} Pax)",
+                "Vehicle": t.get("vehicle_type") or t.get("vehicle_category") or "Assigned Vehicle",
                 "Vehicles": t.get("vehicles_required", 1),
                 "Rate": f"{cur} {float(t.get('rate', 0)):,.2f}"
             })
@@ -124,15 +133,19 @@ def dialog_view_quotation(quote_record):
         st.markdown("##### 🏛️ Sightseeing Attractions & Tours")
         s_rows = []
         for s in sightseeing:
+            mode = models.normalize_pricing_basis(s.get("pricing_basis") or s.get("rate_basis"), s.get("vehicle_rate", 0), s.get("adult_rate", 0))
+            sdesc = s.get("service_description") or models.generate_service_description(mode, s.get("vehicle_category", ""), s.get("vehicle_type", ""))
+            time_win = f"{s.get('start_time','')}-{s.get('end_time','')}".strip("-")
             s_rows.append({
-                "Date": str(s.get("date")),
+                "Date": str(s.get("activity_date") or s.get("date")),
+                "Time": time_win or "-",
+                "Destination": s.get("destination", ""),
                 "Tour Name": s.get("attraction_name"),
-                "Basis": s.get("rate_basis", "Per Person"),
-                "Adults": s.get("adult_qty", 0),
-                "Adult Rate": f"{cur} {float(s.get('adult_rate', 0)):,.2f}",
-                "Kids": s.get("child_qty", 0),
-                "Child Rate": f"{cur} {float(s.get('child_rate', 0)):,.2f}",
-                "Vehicle Rate": f"{cur} {float(s.get('vehicle_rate', 0)):,.2f}"
+                "Pricing Mode": mode,
+                "Service Description": sdesc,
+                "Vehicle": f"{s.get('vehicle_quantity', s.get('vehicles_required', 0))}x {s.get('vehicle_type','')}" if s.get("vehicle_type") else "-",
+                "Adult / Child": f"{s.get('adult_qty',0)}A @ {float(s.get('adult_rate',0)):,.0f} | {s.get('child_qty',0)}C @ {float(s.get('child_rate',0)):,.0f}",
+                "Veh Rate": f"{cur} {float(s.get('vehicle_rate', 0)):,.2f}"
             })
         st.dataframe(pd.DataFrame(s_rows), use_container_width=True)
 
@@ -163,15 +176,19 @@ def dialog_view_quotation(quote_record):
         </div>
     """, unsafe_allow_html=True)
 
-    # Action buttons inside view
-    st.markdown("<div style='margin-top:14px;'></div>", unsafe_allow_html=True)
+    # Action buttons inside view + WhatsApp Preview
+    wa_text = whatsapp_builder.build_whatsapp_message(payload, calc, qid, settings, office_snapshot)
+    wa_url = whatsapp_builder.get_whatsapp_web_url(wa_text)
+    dlg_wa_hash = hashlib.md5(wa_text.encode("utf-8")).hexdigest()[:10]
+    with st.expander("👁️ Preview WhatsApp Message", expanded=False):
+        st.text_area("WhatsApp Preview", value=wa_text, height=200, key=f"dlg_wa_prev_{qid}_{dlg_wa_hash}")
+
+    st.markdown("<div style='margin-top:10px;'></div>", unsafe_allow_html=True)
     act1, act2, act3 = st.columns(3)
     with act1:
         pdf_bytes = pdf_generator.generate_quotation_pdf(payload, calc, qid, settings, office_snapshot)
         st.download_button("⬇️ Download PDF Document", data=pdf_bytes, file_name=f"Quotation_{qid}.pdf", mime="application/pdf", use_container_width=True)
     with act2:
-        wa_text = whatsapp_builder.build_whatsapp_message(payload, calc, qid, settings)
-        wa_url = whatsapp_builder.get_whatsapp_web_url(wa_text)
         st.markdown(f'<a href="{wa_url}" target="_blank" style="text-decoration:none;"><div style="background-color:#25d366; color:white; padding:9px 16px; border-radius:6px; text-align:center; font-weight:600; font-size:13px;">💬 Open in WhatsApp</div></a>', unsafe_allow_html=True)
     with act3:
         if st.button("Close View", use_container_width=True):
@@ -196,7 +213,7 @@ def render_quotations_history():
     with fcol1:
         search_query = st.text_input("🔍 Search Quotations (ID, Client, Agent, Destination)", placeholder="e.g. QTN-2026, Sharma, Pattaya...")
     with fcol2:
-        status_filter = st.selectbox("Status Filter", ["All", "Draft", "Sent", "Pending", "Accepted", "Superseded", "Rejected", "Cancelled"])
+        status_filter = st.selectbox("Status Filter", ["All", "Draft", "Sent", "Pending", "Accepted", "Confirmed", "Superseded", "Rejected", "Cancelled"])
     with fcol3:
         view_deleted = st.checkbox("🗑️ Show Deleted Records", value=False)
     with fcol4:
@@ -396,22 +413,39 @@ def render_quotations_history():
         
     with det_c2:
         st.markdown("#### Status & Workflows")
+        status_choices = ["Draft", "Sent", "Pending", "Accepted", "Confirmed", "Superseded", "Rejected", "Cancelled"]
         current_status = selected_quote.get("status", "Draft")
         new_status = st.selectbox(
             "Booking Workflow Status",
-            ["Draft", "Sent", "Pending", "Accepted", "Superseded", "Rejected", "Cancelled"],
-            index=["Draft", "Sent", "Pending", "Accepted", "Superseded", "Rejected", "Cancelled"].index(current_status) if current_status in ["Draft", "Sent", "Pending", "Accepted", "Superseded", "Rejected", "Cancelled"] else 0
+            status_choices,
+            index=status_choices.index(current_status) if current_status in status_choices else 0
         )
         if new_status != current_status:
-            if st.button("Update Status", key="btn_update_status"):
+            if st.button("Update Status", key="btn_update_status", type="primary"):
                 database.update_quotation_status(sel_qid, new_status)
-                st.success(f"Status updated to {new_status}!")
+                if new_status in ("Confirmed", "Accepted"):
+                    cur_u = (st.session_state.get("user") or {}).get("employee_name", "Operations Desk")
+                    ds_res = database.generate_duty_sheets_from_quotation(sel_qid, assigned_staff=cur_u)
+                    st.success(f"Status updated to {new_status}! {ds_res['message']}")
+                else:
+                    st.success(f"Status updated to {new_status}!")
                 st.rerun()
-                
-        # WhatsApp Launcher
-        wa_text = whatsapp_builder.build_whatsapp_message(payload, totals, sel_qid, settings)
+
+        if st.button("🗓️ Generate / Open Duty Sheet", key="btn_hist_duty_sheet", use_container_width=True):
+            cur_u = (st.session_state.get("user") or {}).get("employee_name", "Operations Desk")
+            ds_res = database.generate_duty_sheets_from_quotation(sel_qid, assigned_staff=cur_u)
+            st.session_state["nav_redirect"] = "🗓️ Operations: Duty Sheet & Vendors"
+            st.success(ds_res["message"])
+            st.rerun()
+
+        # WhatsApp Preview + Launcher
+        office_snap = payload.get("company_snapshot") or database.get_document_company_snapshot(payload.get("issuing_office"))
+        wa_text = whatsapp_builder.build_whatsapp_message(payload, totals, sel_qid, settings, office_snap)
         wa_url = whatsapp_builder.get_whatsapp_web_url(wa_text)
+        hist_wa_hash = hashlib.md5(wa_text.encode("utf-8")).hexdigest()[:10]
         st.markdown(f'<a href="{wa_url}" target="_blank" style="text-decoration:none;"><div style="background-color:#25d366; color:white; padding:9px 16px; border-radius:6px; text-align:center; font-weight:600; font-size:13px; margin-top:8px;">💬 Open in WhatsApp</div></a>', unsafe_allow_html=True)
+        with st.expander("👁️ Preview WhatsApp Message", expanded=False):
+            st.text_area("WhatsApp Text", value=wa_text, height=200, key=f"hist_wa_prev_{sel_qid}_{hist_wa_hash}")
 
     # =========================================================================
     # 3. VERSION HISTORY (Requirement 4)
