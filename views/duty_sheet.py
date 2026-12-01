@@ -292,6 +292,11 @@ def render_duty_sheet():
                         else:
                             st.error(f"❌ {msg}")
                 with btn_u2:
+                    if rec.get("quotation_id") and rec.get("quotation_id") != "MANUAL":
+                        if st.button("💬 Vendor WhatsApp", use_container_width=True, key=f"btn_vc_ds_{sel_ds_id}"):
+                            st.session_state["vc_preselect_qid"] = rec["quotation_id"]
+                            st.session_state["nav_redirect"] = "💬 Operations: Vendor Communication"
+                            st.rerun()
                     if is_admin_or_mgr and st.button("🗑️ Delete Service", use_container_width=True, key=f"btn_del_ds_{sel_ds_id}"):
                         database.delete_duty_sheet(sel_ds_id)
                         st.success(f"Deleted {sel_ds_id}.")

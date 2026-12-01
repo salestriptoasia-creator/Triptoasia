@@ -153,6 +153,7 @@ def run_reminder_cycle(reference_date=None, retry_failed=True):
     Returns summary dict.
     """
     database.init_db()
+    database.sync_vendor_reconfirmation_reminders()
     ref_d = reference_date or date.today()
     ref_str = ref_d.strftime("%Y-%m-%d") if hasattr(ref_d, "strftime") else str(ref_d)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -161,10 +162,20 @@ def run_reminder_cycle(reference_date=None, retry_failed=True):
     channels = get_delivery_channel_status(settings)
     due_items = database.get_due_reconfirmation_duty_sheets(reference_date=ref_d)
 
+    # Also inspect dual 5-day (1st) and 4-day (2nd) schedules in vendor_reconfirmation_reminders
+    conn_r = database.get_connection()
+    rem_schedules = {
+        r["duty_sheet_id"]: dict(r)
+        for r in conn_r.execute("SELECT * FROM vendor_reconfirmation_reminders").fetchall()
+    }
+    conn_r.close()
+
     summary = {
         "run_at": now_str,
         "reference_date": ref_str,
         "due_services_found": len(due_items),
+        "first_reminders_sent": 0,
+        "second_reminders_sent": 0,
         "in_app_created": 0,
         "email_sent": 0,
         "whatsapp_sent": 0,
@@ -175,13 +186,30 @@ def run_reminder_cycle(reference_date=None, retry_failed=True):
     }
 
     for item in due_items:
+        # Cancelled services must NEVER generate reminders
+        if item.get("booking_status") == "Cancelled":
+            continue
         ds_id = item["duty_sheet_id"]
         bkg_id = item.get("booking_id", "")
         staff = item.get("assigned_staff") or "Operations Desk"
-        msg = build_reconfirmation_message(item)
+        sched_row = rem_schedules.get(ds_id) or {}
+        if sched_row.get("status") in ("Cancelled", "Reconfirmed"):
+            continue
+
+        # Determine whether this is 1st reminder (5 days before) or 2nd reminder (4 days before if still pending)
+        r1_date = sched_row.get("first_reminder_date") or item.get("reminder_date") or ref_str
+        r2_date = sched_row.get("second_reminder_date") or r1_date
+        reminder_stage = None
+        if not sched_row.get("first_sent_at") and ref_str >= r1_date:
+            reminder_stage = "first"
+        elif sched_row.get("first_sent_at") and not sched_row.get("second_sent_at") and ref_str >= r2_date:
+            reminder_stage = "second"
+
+        stage_label = "[2nd Reminder] " if reminder_stage == "second" else ""
+        msg = stage_label + build_reconfirmation_message(item)
         sched_ts = f"{ref_str} {settings.get('REMINDER_RUN_TIME', '09:00')}:00"
 
-        # 1. In-App Notification (always active, deduplicated)
+        # 1. In-App Notification (always active, deduplicated per date & stage)
         if database.has_reminder_been_sent(ds_id, "In-App", ref_str):
             summary["skipped_duplicates"] += 1
         else:
@@ -198,6 +226,24 @@ def run_reminder_cycle(reference_date=None, retry_failed=True):
                 "error_message": ""
             })
             summary["in_app_created"] += 1
+            if reminder_stage == "first":
+                summary["first_reminders_sent"] += 1
+                conn_u = database.get_connection()
+                conn_u.execute(
+                    "UPDATE vendor_reconfirmation_reminders SET first_sent_at = ?, status = 'First Sent', updated_at = ? WHERE duty_sheet_id = ?",
+                    (now_str, now_str, ds_id)
+                )
+                conn_u.commit()
+                conn_u.close()
+            elif reminder_stage == "second":
+                summary["second_reminders_sent"] += 1
+                conn_u = database.get_connection()
+                conn_u.execute(
+                    "UPDATE vendor_reconfirmation_reminders SET second_sent_at = ?, status = 'Second Sent', updated_at = ? WHERE duty_sheet_id = ?",
+                    (now_str, now_str, ds_id)
+                )
+                conn_u.commit()
+                conn_u.close()
 
         # 2. Email Reminder (ONLY if genuinely configured)
         if channels["email"]["configured"]:

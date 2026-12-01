@@ -412,10 +412,27 @@ def init_db():
     ])
 
     _ensure_columns("supplier_master", [
+        ("whatsapp_number", "TEXT"),
+        ("preferred_language", "TEXT DEFAULT 'English'"),
+        ("remarks", "TEXT"),
         ("is_global", "INTEGER DEFAULT 0"),
         ("created_by", "TEXT"),
         ("created_at", "TEXT")
     ])
+    try:
+        c.execute("""
+            UPDATE supplier_master
+            SET whatsapp_number = phone
+            WHERE (whatsapp_number IS NULL OR TRIM(whatsapp_number) = '')
+              AND phone IS NOT NULL AND TRIM(phone) != ''
+        """)
+        c.execute("""
+            UPDATE supplier_master
+            SET preferred_language = 'English'
+            WHERE preferred_language IS NULL OR TRIM(preferred_language) = ''
+        """)
+    except Exception:
+        pass
 
     _ensure_columns("vehicle_master", [
         ("recommended_passenger_capacity", "INTEGER"),
@@ -625,6 +642,140 @@ def init_db():
         retry_count INTEGER DEFAULT 0,
         error_message TEXT,
         created_at TEXT
+    )
+    ''')
+
+    # CONFIRMED VENDOR-SERVICE MAPPINGS (Section 8)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_service_mappings (
+        mapping_id TEXT PRIMARY KEY,
+        service_category TEXT NOT NULL,
+        service_key TEXT NOT NULL,
+        destination TEXT,
+        vendor_id TEXT NOT NULL,
+        vendor_name TEXT NOT NULL,
+        approved_by TEXT,
+        created_at TEXT
+    )
+    ''')
+
+    # QUOTATION VENDOR SERVICES (Section 3, 4, 5, 13)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS quotation_vendor_services (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quotation_id TEXT NOT NULL,
+        quotation_revision INTEGER DEFAULT 0,
+        booking_id TEXT,
+        service_id TEXT NOT NULL,
+        service_category TEXT NOT NULL,
+        service_name TEXT NOT NULL,
+        destination_id TEXT,
+        destination TEXT,
+        service_date TEXT,
+        end_date TEXT,
+        start_time TEXT,
+        end_time TEXT,
+        vendor_id TEXT,
+        vendor_name TEXT,
+        vendor_whatsapp TEXT,
+        current_vendor_cost REAL DEFAULT 0.0,
+        target_rate REAL DEFAULT 0.0,
+        revised_vendor_rate REAL DEFAULT 0.0,
+        final_agreed_rate REAL DEFAULT 0.0,
+        currency TEXT DEFAULT 'THB',
+        negotiation_remarks TEXT,
+        comm_status TEXT DEFAULT 'Not Contacted',
+        is_booking_confirmed INTEGER DEFAULT 0,
+        details_json TEXT,
+        created_at TEXT,
+        updated_at TEXT,
+        UNIQUE(quotation_id, service_id)
+    )
+    ''')
+
+    # VENDOR COMMUNICATIONS (Section 7, 12, 13)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_communications (
+        comm_id TEXT PRIMARY KEY,
+        quotation_id TEXT NOT NULL,
+        quotation_revision INTEGER DEFAULT 0,
+        booking_id TEXT,
+        vendor_id TEXT,
+        vendor_name TEXT,
+        service_ids_json TEXT,
+        message_type TEXT NOT NULL,
+        message_content TEXT NOT NULL,
+        whatsapp_number TEXT,
+        generated_date TEXT NOT NULL,
+        generated_by TEXT,
+        sent_status TEXT DEFAULT 'Generated',
+        sent_at TEXT,
+        vendor_reply TEXT,
+        reply_date TEXT,
+        remarks TEXT,
+        updated_at TEXT
+    )
+    ''')
+
+    # IMMUTABLE VENDOR COMMUNICATION HISTORY AUDIT LOG (Section 12 & 13)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_communication_history (
+        history_id TEXT PRIMARY KEY,
+        comm_id TEXT NOT NULL,
+        quotation_id TEXT NOT NULL,
+        quotation_revision INTEGER DEFAULT 0,
+        booking_id TEXT,
+        vendor_id TEXT,
+        vendor_name TEXT,
+        service_id TEXT,
+        message_type TEXT NOT NULL,
+        message_content TEXT NOT NULL,
+        whatsapp_number TEXT,
+        generated_date TEXT NOT NULL,
+        generated_by TEXT,
+        sent_status TEXT DEFAULT 'Generated',
+        vendor_reply TEXT,
+        reply_date TEXT,
+        remarks TEXT,
+        action_by TEXT,
+        action_type TEXT DEFAULT 'Generated',
+        created_at TEXT
+    )
+    ''')
+
+    # VENDOR SERVICE STATUS TRACKING (Section 9 & 13)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_service_status (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quotation_id TEXT NOT NULL,
+        booking_id TEXT,
+        service_id TEXT NOT NULL,
+        vendor_id TEXT,
+        status TEXT NOT NULL DEFAULT 'Not Contacted',
+        updated_by TEXT,
+        updated_at TEXT,
+        notes TEXT,
+        UNIQUE(quotation_id, service_id)
+    )
+    ''')
+
+    # VENDOR RECONFIRMATION REMINDERS (5-day First + 4-day Second, Section 10 & 13)
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS vendor_reconfirmation_reminders (
+        reminder_schedule_id TEXT PRIMARY KEY,
+        duty_sheet_id TEXT NOT NULL UNIQUE,
+        booking_id TEXT,
+        quotation_id TEXT,
+        service_id TEXT,
+        vendor_id TEXT,
+        vendor_name TEXT,
+        service_date TEXT NOT NULL,
+        first_reminder_date TEXT NOT NULL,
+        second_reminder_date TEXT NOT NULL,
+        first_sent_at TEXT,
+        second_sent_at TEXT,
+        status TEXT DEFAULT 'Pending',
+        updated_at TEXT
     )
     ''')
     
@@ -911,6 +1062,7 @@ def seed_initial_data(conn):
         # Ensure operational reminder defaults exist even on existing databases
         reminder_defaults = [
             ("REMINDER_DAYS_BEFORE", "5"),
+            ("REMINDER_SECOND_DAYS_BEFORE", "4"),
             ("REMINDER_RUN_TIME", "09:00"),
             ("REMINDER_EMAIL_ENABLED", "false"),
             ("SMTP_HOST", ""),
@@ -2423,6 +2575,10 @@ def generate_duty_sheets_from_quotation(quotation_id, assigned_staff="Operations
 
     conn.commit()
     conn.close()
+    try:
+        sync_vendor_reconfirmation_reminders()
+    except Exception as sre:
+        print(f"[database.py] sync_vendor_reconfirmation_reminders notice: {sre}")
     return {"ok": True, "booking_id": bkg_id, "created_count": created, "message": f"Generated {created} duty sheet item(s) under Booking {bkg_id}."}
 
 
@@ -2512,6 +2668,10 @@ def create_duty_sheet(data):
     c.execute(f"INSERT INTO vendor_duty_sheets ({', '.join(cols)}) VALUES ({', '.join(ph)})", list(filtered.values()))
     conn.commit()
     conn.close()
+    try:
+        sync_vendor_reconfirmation_reminders(rec["duty_sheet_id"])
+    except Exception:
+        pass
     return rec["duty_sheet_id"]
 
 
@@ -2565,6 +2725,10 @@ def update_duty_sheet(duty_sheet_id, updates, user_role="Reservation Staff", use
     c.execute(f"UPDATE vendor_duty_sheets SET {set_clause} WHERE duty_sheet_id = ?", vals)
     conn.commit()
     conn.close()
+    try:
+        sync_vendor_reconfirmation_reminders(duty_sheet_id)
+    except Exception:
+        pass
     return True, f"Duty sheet {duty_sheet_id} updated successfully."
 
 
@@ -2668,6 +2832,908 @@ def get_reminder_history(duty_sheet_id=None, limit=200):
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
     return rows
+
+
+# =========================================================================
+# QUOTATION-BASED WHATSAPP VENDOR COMMUNICATION & RECONFIRMATION APIs
+# =========================================================================
+
+VENDOR_COMM_STATUSES = [
+    "Not Contacted",
+    "Availability Requested",
+    "Availability Confirmed",
+    "Negotiation Pending",
+    "Rate Agreed",
+    "Booking Confirmation Sent",
+    "Vendor Confirmed",
+    "Reconfirmation Due",
+    "Reconfirmed",
+    "Cancelled"
+]
+
+VENDOR_MESSAGE_TYPES = [
+    "Availability Enquiry",
+    "Booking Confirmation",
+    "Rate Negotiation",
+    "Reconfirmation Reminder"
+]
+
+
+def validate_whatsapp_number(phone_str):
+    """
+    Validates an international WhatsApp phone number.
+    Returns (is_valid: bool, clean_digits: str, error_message: str)
+    """
+    raw = str(phone_str or "").strip()
+    if not raw:
+        return False, "", "WhatsApp number is missing for this vendor."
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) < 8 or len(digits) > 15:
+        return False, digits, f"Invalid international WhatsApp number '{raw}' (expected 8-15 digits including country code)."
+    return True, digits, ""
+
+
+def get_vendor_service_mappings():
+    conn = get_connection()
+    c = conn.cursor()
+    rows = [dict(r) for r in c.execute("SELECT * FROM vendor_service_mappings ORDER BY created_at DESC").fetchall()]
+    conn.close()
+    return rows
+
+
+def save_vendor_service_mapping(service_category, service_key, destination, vendor_id, vendor_name, approved_by="Admin"):
+    """Persists an authorised vendor-to-service mapping for automatic resolution in future quotations."""
+    if not (service_category and service_key and vendor_id and vendor_name):
+        return False, "Service category, service key, and vendor are required."
+    conn = get_connection()
+    c = conn.cursor()
+    s_key_norm = str(service_key).strip().lower()
+    dest_norm = str(destination or "").strip().lower()
+    c.execute("""
+        SELECT mapping_id FROM vendor_service_mappings
+        WHERE LOWER(service_category) = ? AND LOWER(service_key) = ? AND LOWER(COALESCE(destination, '')) = ?
+    """, (service_category.strip().lower(), s_key_norm, dest_norm))
+    existing = c.fetchone()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if existing:
+        c.execute("""
+            UPDATE vendor_service_mappings
+            SET vendor_id = ?, vendor_name = ?, approved_by = ?, created_at = ?
+            WHERE mapping_id = ?
+        """, (vendor_id, vendor_name, approved_by, now_str, existing["mapping_id"]))
+        m_id = existing["mapping_id"]
+    else:
+        m_id = get_next_master_id("vendor_service_mappings", "mapping_id", "VMP", conn=conn)
+        c.execute("""
+            INSERT INTO vendor_service_mappings (
+                mapping_id, service_category, service_key, destination, vendor_id, vendor_name, approved_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (m_id, service_category.strip(), service_key.strip(), str(destination or "").strip(), vendor_id, vendor_name, approved_by, now_str))
+    conn.commit()
+    conn.close()
+    return True, m_id
+
+
+def resolve_service_vendor(service_category, service_name, destination, master_supplier_name, suppliers, mappings):
+    """
+    Strictly resolves a vendor from Vendor Master (supplier_master) without loose/similar-name guessing:
+      1. Exact confirmed mapping in vendor_service_mappings (service_category + service_key + destination)
+      2. Exact case-insensitive supplier_name match from rate master's supplier field
+      3. Unambiguous single active vendor match for (service_category + destination)
+    Returns supplier dict or None ('Vendor Not Assigned').
+    """
+    active_sups = [s for s in (suppliers or []) if str(s.get("status", "Active")).strip().lower() != "inactive"]
+    sup_by_id = {s["supplier_id"]: s for s in active_sups}
+    sup_by_name = {str(s.get("supplier_name", "")).strip().lower(): s for s in active_sups}
+
+    cat_l = str(service_category or "").strip().lower()
+    name_l = str(service_name or "").strip().lower()
+    dest_l = str(destination or "").strip().lower()
+
+    # 1. Exact saved vendor-service mapping
+    for m in (mappings or []):
+        if (str(m.get("service_category", "")).strip().lower() == cat_l
+                and str(m.get("service_key", "")).strip().lower() == name_l
+                and (not m.get("destination") or str(m.get("destination", "")).strip().lower() == dest_l)):
+            v = sup_by_id.get(m.get("vendor_id"))
+            if v:
+                return v
+
+    # 2. Exact supplier_name from master data record
+    ms_l = str(master_supplier_name or "").strip().lower()
+    if ms_l and ms_l in sup_by_name:
+        return sup_by_name[ms_l]
+
+    # 3. Unambiguous single vendor matching service category AND destination
+    cat_keywords = {
+        "hotel": ("hotel",),
+        "transfer": ("transfer", "vehicle", "transport"),
+        "sightseeing": ("sightseeing", "tour", "boat", "attraction"),
+        "extra": ("extra", "general", "guide")
+    }
+    kws = cat_keywords.get(cat_l, (cat_l,))
+    candidates = []
+    for s in active_sups:
+        st_l = str(s.get("service_type", "") or "").lower()
+        sd_l = str(s.get("destination", "") or "").lower()
+        cat_ok = any(kw in st_l for kw in kws)
+        dest_ok = bool(s.get("is_global")) or (not dest_l) or (dest_l in sd_l) or any(
+            part.strip() in sd_l for part in re.split(r"[&,/+]+", dest_l) if part.strip()
+        )
+        if cat_ok and dest_ok:
+            candidates.append(s)
+
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Multiple or zero candidates -> do NOT guess; return None so user assigns manually
+    return None
+
+
+def extract_quotation_vendor_services(quotation_id, force_refresh=False):
+    """
+    Automatically extracts ALL saved services (Hotels, Ground Transfers, Sightseeing, Extra Services)
+    from a saved quotation record, resolves vendors strictly via Master Data & confirmed mappings,
+    and synchronizes into quotation_vendor_services WITHOUT overwriting already confirmed or negotiated records.
+    Returns list of service dicts enriched with vendor details and details dict.
+    """
+    q_rec = get_quotation_by_id(quotation_id)
+    if not q_rec:
+        return []
+
+    details = q_rec.get("details") or {}
+    payload = details.get("payload") or {}
+    totals = details.get("totals") or {}
+    rev_num = int(q_rec.get("revision") or 0)
+    cur = q_rec.get("currency") or payload.get("currency") or "THB"
+
+    suppliers = get_master_data("supplier_master")
+    mappings = get_vendor_service_mappings()
+    hotels_master = get_master_data("hotel_rate_master")
+    trf_master = get_master_data("transfer_rate_master")
+    sgt_master = get_master_data("sightseeing_rate_master")
+    dest_master = get_master_data("destination_master")
+    dest_id_map = {str(d.get("destination_name", "")).strip().lower(): d.get("destination_id", "") for d in dest_master}
+
+    # Check linked duty sheets for Booking ID & vendor overrides
+    conn = get_connection()
+    c = conn.cursor()
+    ds_rows = [dict(r) for r in c.execute("SELECT * FROM vendor_duty_sheets WHERE quotation_id = ?", (quotation_id,)).fetchall()]
+    linked_booking_id = ds_rows[0]["booking_id"] if ds_rows else ""
+    ds_by_sid = {r.get("service_id"): r for r in ds_rows if r.get("service_id")}
+
+    existing_rows = {
+        r["service_id"]: dict(r)
+        for r in c.execute("SELECT * FROM quotation_vendor_services WHERE quotation_id = ?", (quotation_id,)).fetchall()
+    }
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    extracted = []
+
+    # 1. Hotels
+    for idx, h in enumerate(totals.get("hotels") or payload.get("hotels") or []):
+        sid = f"HTL-{idx+1}"
+        h_name = str(h.get("hotel_name") or f"Hotel #{idx+1}").strip()
+        h_dest = str(h.get("destination") or q_rec.get("destination") or "").strip()
+        h_master = next((hm for hm in hotels_master if str(hm.get("hotel_name", "")).strip().lower() in h_name.lower() or h_name.lower() in str(hm.get("hotel_name", "")).strip().lower()), None)
+        master_sup = h.get("supplier") or (h_master.get("supplier") if h_master else "")
+        net_cost = float(h.get("cost_in_base") or h.get("cost") or (float(h.get("rate") or 0) * int(h.get("rooms") or 1) * int(h.get("nights") or 1)))
+        extracted.append({
+            "service_id": sid,
+            "service_category": "Hotel",
+            "service_name": h_name,
+            "destination": h_dest,
+            "destination_id": dest_id_map.get(h_dest.lower(), ""),
+            "service_date": json_serial(h.get("check_in") or q_rec.get("travel_start_date")),
+            "end_date": json_serial(h.get("check_out") or q_rec.get("return_date")),
+            "start_time": "14:00",
+            "end_time": "12:00",
+            "master_supplier": master_sup,
+            "cost": round(net_cost, 2),
+            "details": {
+                "hotel_name": h_name,
+                "destination": h_dest,
+                "check_in": json_serial(h.get("check_in") or q_rec.get("travel_start_date")),
+                "check_out": json_serial(h.get("check_out") or q_rec.get("return_date")),
+                "nights": int(h.get("nights") or 1),
+                "room_category": h.get("room_type") or h.get("room_category") or "Standard",
+                "rooms": int(h.get("rooms") or 1),
+                "meal_plan": h.get("meal_plan") or "Breakfast",
+                "rate_per_night": float(h.get("rate") or 0.0),
+                "adults": int(q_rec.get("adults") or 0),
+                "children": int(q_rec.get("children") or 0),
+                "infants": int(q_rec.get("infants") or 0)
+            }
+        })
+
+    # 2. Ground Transfers
+    for idx, t in enumerate(totals.get("transfers") or payload.get("transfers") or []):
+        sid = f"TRF-{idx+1}"
+        route = str(t.get("route") or f"Transfer #{idx+1}").strip()
+        parts = route.split(" to ", 1) if " to " in route else [route, ""]
+        t_dest = str(t.get("destination") or q_rec.get("destination") or "").strip()
+        t_master = next((tm for tm in trf_master if str(tm.get("pickup_location", "")).lower() in route.lower() and str(tm.get("drop_location", "")).lower() in route.lower()), None)
+        master_sup = t.get("supplier") or (t_master.get("supplier") if t_master else "")
+        net_cost = float(t.get("cost_in_base") or t.get("cost") or (float(t.get("rate") or 0) * int(t.get("vehicles_required") or 1)))
+        extracted.append({
+            "service_id": sid,
+            "service_category": "Transfer",
+            "service_name": route,
+            "destination": t_dest,
+            "destination_id": dest_id_map.get(t_dest.lower(), ""),
+            "service_date": json_serial(t.get("date") or q_rec.get("travel_start_date")),
+            "end_date": json_serial(t.get("date") or q_rec.get("travel_start_date")),
+            "start_time": str(t.get("pickup_time") or "10:00"),
+            "end_time": str(t.get("end_time") or ""),
+            "master_supplier": master_sup,
+            "cost": round(net_cost, 2),
+            "details": {
+                "service_date": json_serial(t.get("date") or q_rec.get("travel_start_date")),
+                "pickup_location": parts[0].strip(),
+                "drop_location": parts[1].strip() if len(parts) > 1 else "",
+                "route": route,
+                "service_type": t.get("service_type") or "Private",
+                "vehicle_type": t.get("vehicle_type") or t.get("vehicle_category") or "Assigned Vehicle",
+                "vehicles_required": int(t.get("vehicles_required") or 1),
+                "pax": int(t.get("pax") or (int(q_rec.get("adults") or 0) + int(q_rec.get("children") or 0))),
+                "pickup_time": str(t.get("pickup_time") or "10:00"),
+                "rate_per_vehicle": float(t.get("rate") or 0.0)
+            }
+        })
+
+    # 3. Sightseeing
+    for idx, s in enumerate(totals.get("sightseeing") or payload.get("sightseeing") or []):
+        sid = f"SGT-{idx+1}"
+        a_name = str(s.get("attraction_name") or f"Sightseeing #{idx+1}").strip()
+        s_dest = str(s.get("destination") or q_rec.get("destination") or "").strip()
+        s_master = next((sm for sm in sgt_master if str(sm.get("attraction_name", "")).strip().lower() == a_name.lower()), None)
+        master_sup = s.get("supplier") or (s_master.get("supplier") if s_master else "")
+        net_cost = float(s.get("cost_in_base") or s.get("cost") or s.get("total_amount") or 0.0)
+        act_d = json_serial(s.get("activity_date") or s.get("date") or q_rec.get("travel_start_date"))
+        extracted.append({
+            "service_id": sid,
+            "service_category": "Sightseeing",
+            "service_name": a_name,
+            "destination": s_dest,
+            "destination_id": dest_id_map.get(s_dest.lower(), ""),
+            "service_date": act_d,
+            "end_date": act_d,
+            "start_time": str(s.get("start_time") or "09:00"),
+            "end_time": str(s.get("end_time") or "14:00"),
+            "master_supplier": master_sup,
+            "cost": round(net_cost, 2),
+            "details": {
+                "attraction_name": a_name,
+                "destination": s_dest,
+                "activity_date": act_d,
+                "start_time": str(s.get("start_time") or "09:00"),
+                "end_time": str(s.get("end_time") or "14:00"),
+                "adults": int(s.get("adult_qty") if s.get("adult_qty") is not None else (q_rec.get("adults") or 0)),
+                "children": int(s.get("child_qty") if s.get("child_qty") is not None else (q_rec.get("children") or 0)),
+                "infants": int(s.get("infant_qty") if s.get("infant_qty") is not None else (q_rec.get("infants") or 0)),
+                "pricing_basis": s.get("pricing_basis") or s.get("rate_basis") or "Per Person – SIC",
+                "service_description": s.get("service_description") or "",
+                "vehicle_type": s.get("vehicle_type") or "",
+                "vehicle_quantity": int(s.get("vehicle_quantity") or s.get("vehicles_required") or 0),
+                "adult_rate": float(s.get("adult_rate") or 0.0),
+                "child_rate": float(s.get("child_rate") or 0.0),
+                "vehicle_rate": float(s.get("vehicle_rate") or 0.0)
+            }
+        })
+
+    # 4. Extra Services
+    for idx, ex in enumerate(totals.get("extra_services") or payload.get("extra_services") or []):
+        sid = f"EXT-{idx+1}"
+        e_name = str(ex.get("service_name") or f"Extra Service #{idx+1}").strip()
+        e_dest = str(ex.get("destination") or q_rec.get("destination") or "").strip()
+        net_cost = float(ex.get("cost_in_base") or ex.get("cost") or 0.0)
+        e_date = json_serial(ex.get("date") or q_rec.get("travel_start_date"))
+        extracted.append({
+            "service_id": sid,
+            "service_category": "Extra",
+            "service_name": e_name,
+            "destination": e_dest,
+            "destination_id": dest_id_map.get(e_dest.lower(), ""),
+            "service_date": e_date,
+            "end_date": e_date,
+            "start_time": "",
+            "end_time": "",
+            "master_supplier": ex.get("supplier") or "",
+            "cost": round(net_cost, 2),
+            "details": dict(ex)
+        })
+
+    for item in extracted:
+        sid = item["service_id"]
+        ex_row = existing_rows.get(sid)
+        ds_row = ds_by_sid.get(sid)
+
+        if ex_row and not force_refresh:
+            # Update metadata & booking_id without overwriting confirmed vendor assignment, negotiated cost, or status
+            upd_bkg = linked_booking_id or ex_row.get("booking_id") or ""
+            c.execute("""
+                UPDATE quotation_vendor_services
+                SET booking_id = ?, details_json = ?, updated_at = ?
+                WHERE quotation_id = ? AND service_id = ?
+            """, (upd_bkg, json.dumps(item["details"], default=json_serial), now_str, quotation_id, sid))
+            continue
+
+        # Never silently overwrite an already confirmed vendor booking even on force_refresh
+        if ex_row and int(ex_row.get("is_booking_confirmed") or 0) == 1:
+            continue
+
+        resolved = resolve_service_vendor(
+            item["service_category"], item["service_name"], item["destination"],
+            item["master_supplier"], suppliers, mappings
+        )
+        v_id = resolved["supplier_id"] if resolved else (ds_row.get("vendor_id", "") if ds_row else "")
+        v_name = resolved["supplier_name"] if resolved else (ds_row.get("vendor_name", "") if (ds_row and ds_row.get("vendor_id")) else "")
+        v_wa = (resolved.get("whatsapp_number") or resolved.get("phone") or "") if resolved else (ds_row.get("vendor_contact", "") if (ds_row and ds_row.get("vendor_id")) else "")
+
+        c.execute("""
+            INSERT OR REPLACE INTO quotation_vendor_services (
+                quotation_id, quotation_revision, booking_id, service_id, service_category,
+                service_name, destination_id, destination, service_date, end_date,
+                start_time, end_time, vendor_id, vendor_name, vendor_whatsapp,
+                current_vendor_cost, target_rate, revised_vendor_rate, final_agreed_rate,
+                currency, negotiation_remarks, comm_status, is_booking_confirmed,
+                details_json, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            quotation_id, rev_num, linked_booking_id, sid, item["service_category"],
+            item["service_name"], item["destination_id"], item["destination"],
+            item["service_date"], item["end_date"], item["start_time"], item["end_time"],
+            v_id, v_name, v_wa,
+            item["cost"], round(item["cost"] * 0.9, 2), 0.0, item["cost"],
+            cur, "", "Not Contacted", 0,
+            json.dumps(item["details"], default=json_serial), now_str, now_str
+        ))
+        c.execute("""
+            INSERT OR IGNORE INTO vendor_service_status (
+                quotation_id, booking_id, service_id, vendor_id, status, updated_by, updated_at, notes
+            ) VALUES (?, ?, ?, ?, 'Not Contacted', 'System', ?, 'Initial extraction')
+        """, (quotation_id, linked_booking_id, sid, v_id, now_str))
+
+    conn.commit()
+    rows = [dict(r) for r in c.execute("""
+        SELECT * FROM quotation_vendor_services
+        WHERE quotation_id = ?
+        ORDER BY service_date ASC, service_id ASC
+    """, (quotation_id,)).fetchall()]
+    conn.close()
+
+    sup_map = {s["supplier_id"]: s for s in suppliers}
+    for r in rows:
+        try:
+            r["details"] = json.loads(r.get("details_json") or "{}")
+        except Exception:
+            r["details"] = {}
+        # Always keep WhatsApp number synced from Vendor Master when vendor_id is set
+        if r.get("vendor_id") and r["vendor_id"] in sup_map:
+            s_obj = sup_map[r["vendor_id"]]
+            r["vendor_name"] = s_obj.get("supplier_name") or r.get("vendor_name")
+            r["vendor_whatsapp"] = s_obj.get("whatsapp_number") or s_obj.get("phone") or r.get("vendor_whatsapp") or ""
+            r["vendor_email"] = s_obj.get("email") or ""
+            r["vendor_contact_person"] = s_obj.get("contact_person") or ""
+            r["vendor_language"] = s_obj.get("preferred_language") or "English"
+    return rows
+
+
+def assign_vendor_to_service(quotation_id, service_id, vendor_id, save_mapping=False, user_name="Staff"):
+    """Assigns a Vendor Master record to a quotation service and optionally saves the vendor-service mapping."""
+    suppliers = get_master_data("supplier_master")
+    vendor = next((s for s in suppliers if s["supplier_id"] == vendor_id), None)
+    if not vendor:
+        return False, "Selected vendor not found in Vendor Master."
+
+    v_name = vendor["supplier_name"]
+    v_wa = vendor.get("whatsapp_number") or vendor.get("phone") or ""
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    c = conn.cursor()
+    row = c.execute("SELECT service_category, service_name, destination FROM quotation_vendor_services WHERE quotation_id = ? AND service_id = ?", (quotation_id, service_id)).fetchone()
+    if not row:
+        conn.close()
+        return False, "Quotation service record not found."
+
+    c.execute("""
+        UPDATE quotation_vendor_services
+        SET vendor_id = ?, vendor_name = ?, vendor_whatsapp = ?, updated_at = ?
+        WHERE quotation_id = ? AND service_id = ?
+    """, (vendor_id, v_name, v_wa, now_str, quotation_id, service_id))
+    c.execute("""
+        UPDATE vendor_service_status
+        SET vendor_id = ?, updated_by = ?, updated_at = ?
+        WHERE quotation_id = ? AND service_id = ?
+    """, (vendor_id, user_name, now_str, quotation_id, service_id))
+    # Also update linked duty sheet vendor if present
+    c.execute("""
+        UPDATE vendor_duty_sheets
+        SET vendor_id = ?, vendor_name = ?, vendor_contact = ?, updated_at = ?
+        WHERE quotation_id = ? AND service_id = ?
+    """, (vendor_id, v_name, v_wa, now_str, quotation_id, service_id))
+    conn.commit()
+    conn.close()
+
+    if save_mapping:
+        save_vendor_service_mapping(row["service_category"], row["service_name"], row["destination"], vendor_id, v_name, approved_by=user_name)
+    return True, f"Assigned '{v_name}' to {service_id}."
+
+
+def update_vendor_service_status(quotation_id, service_id, new_status, user_name="Staff", notes=""):
+    if new_status not in VENDOR_COMM_STATUSES:
+        return False, f"Invalid status: {new_status}"
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    c = conn.cursor()
+    is_conf = 1 if new_status in ("Booking Confirmation Sent", "Vendor Confirmed", "Reconfirmation Due", "Reconfirmed") else 0
+    c.execute("""
+        UPDATE quotation_vendor_services
+        SET comm_status = ?,
+            is_booking_confirmed = CASE WHEN ? = 1 THEN 1 ELSE is_booking_confirmed END,
+            updated_at = ?
+        WHERE quotation_id = ? AND service_id = ?
+    """, (new_status, is_conf, now_str, quotation_id, service_id))
+    c.execute("""
+        INSERT INTO vendor_service_status (quotation_id, service_id, status, updated_by, updated_at, notes)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(quotation_id, service_id) DO UPDATE SET
+            status = excluded.status,
+            updated_by = excluded.updated_by,
+            updated_at = excluded.updated_at,
+            notes = excluded.notes
+    """, (quotation_id, service_id, new_status, user_name, now_str, notes))
+
+    # Sync cancellation / reconfirmation to duty sheet & reminders cleanly
+    if new_status == "Cancelled":
+        c.execute("UPDATE vendor_duty_sheets SET booking_status = 'Cancelled', updated_at = ? WHERE quotation_id = ? AND service_id = ?", (now_str, quotation_id, service_id))
+        c.execute("UPDATE vendor_reconfirmation_reminders SET status = 'Cancelled', updated_at = ? WHERE quotation_id = ? AND service_id = ?", (now_str, quotation_id, service_id))
+    elif new_status == "Vendor Confirmed":
+        c.execute("UPDATE vendor_duty_sheets SET vendor_confirmation_status = 'Confirmed by Vendor', updated_at = ? WHERE quotation_id = ? AND service_id = ?", (now_str, quotation_id, service_id))
+    conn.commit()
+    conn.close()
+    return True, f"Service {service_id} status updated to '{new_status}'."
+
+
+def update_vendor_service_negotiation(quotation_id, service_id, current_cost, target_rate, revised_rate,
+                                      final_agreed_rate, remarks="", approve_cost_update=False,
+                                      user_role="Sales Executive", user_name="Staff"):
+    """
+    Updates negotiation fields for a vendor service.
+    IMPORTANT:
+      - NEVER modifies the customer selling price or existing quotation totals.
+      - Updates vendor_cost on linked duty sheet ONLY when approve_cost_update=True by an authorised role.
+    """
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    c = conn.cursor()
+
+    if approve_cost_update:
+        if user_role not in ("Super Admin", "Admin", "Sales Manager"):
+            conn.close()
+            return False, "Only authorised Admins or Sales Managers can approve vendor cost updates."
+        if float(final_agreed_rate or 0) <= 0:
+            conn.close()
+            return False, "Final Agreed Rate must be greater than 0 to approve."
+
+    c.execute("""
+        UPDATE quotation_vendor_services
+        SET current_vendor_cost = ?,
+            target_rate = ?,
+            revised_vendor_rate = ?,
+            final_agreed_rate = ?,
+            negotiation_remarks = ?,
+            comm_status = CASE WHEN ? = 1 THEN 'Rate Agreed' ELSE comm_status END,
+            updated_at = ?
+        WHERE quotation_id = ? AND service_id = ?
+    """, (
+        float(current_cost or 0), float(target_rate or 0), float(revised_rate or 0),
+        float(final_agreed_rate or 0), str(remarks or ""),
+        1 if approve_cost_update else 0, now_str, quotation_id, service_id
+    ))
+
+    if approve_cost_update:
+        # Update ONLY vendor_cost on duty sheet — NEVER touch customer_selling_price or quotations table!
+        c.execute("""
+            UPDATE vendor_duty_sheets
+            SET vendor_cost = ?, updated_at = ?
+            WHERE quotation_id = ? AND service_id = ?
+        """, (float(final_agreed_rate), now_str, quotation_id, service_id))
+        c.execute("""
+            INSERT INTO vendor_service_status (quotation_id, service_id, status, updated_by, updated_at, notes)
+            VALUES (?, ?, 'Rate Agreed', ?, ?, ?)
+            ON CONFLICT(quotation_id, service_id) DO UPDATE SET
+                status = 'Rate Agreed', updated_by = excluded.updated_by, updated_at = excluded.updated_at, notes = excluded.notes
+        """, (quotation_id, service_id, user_name, now_str, f"Approved vendor cost: {final_agreed_rate}"))
+
+    conn.commit()
+    conn.close()
+    return True, ("Vendor cost approved and updated (customer selling price preserved)." if approve_cost_update else "Negotiation details saved.")
+
+
+def create_vendor_communication(data):
+    """
+    Saves a generated vendor WhatsApp communication in vendor_communications and appends an
+    immutable audit row into vendor_communication_history (never overwrites past records).
+    Does NOT automatically mark as Sent/Delivered.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    comm_id = f"VCM-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
+    service_ids = data.get("service_ids") or []
+    if isinstance(service_ids, str):
+        service_ids = [service_ids]
+
+    c.execute("""
+        INSERT INTO vendor_communications (
+            comm_id, quotation_id, quotation_revision, booking_id, vendor_id, vendor_name,
+            service_ids_json, message_type, message_content, whatsapp_number,
+            generated_date, generated_by, sent_status, sent_at, vendor_reply, reply_date, remarks, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    """, (
+        comm_id,
+        data.get("quotation_id", ""),
+        int(data.get("quotation_revision") or 0),
+        data.get("booking_id", ""),
+        data.get("vendor_id", ""),
+        data.get("vendor_name", ""),
+        json.dumps(service_ids),
+        data.get("message_type", "Availability Enquiry"),
+        data.get("message_content", ""),
+        data.get("whatsapp_number", ""),
+        now_str,
+        data.get("generated_by", "Staff"),
+        "Generated",
+        None,
+        "",
+        None,
+        data.get("remarks", ""),
+        now_str
+    ))
+
+    # Append immutable audit rows per service in vendor_communication_history
+    for sid in (service_ids or ["ALL"]):
+        hist_id = f"VCH-{datetime.now().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(2).upper()}"
+        c.execute("""
+            INSERT INTO vendor_communication_history (
+                history_id, comm_id, quotation_id, quotation_revision, booking_id,
+                vendor_id, vendor_name, service_id, message_type, message_content,
+                whatsapp_number, generated_date, generated_by, sent_status,
+                vendor_reply, reply_date, remarks, action_by, action_type, created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            hist_id, comm_id, data.get("quotation_id", ""), int(data.get("quotation_revision") or 0),
+            data.get("booking_id", ""), data.get("vendor_id", ""), data.get("vendor_name", ""),
+            sid, data.get("message_type", "Availability Enquiry"), data.get("message_content", ""),
+            data.get("whatsapp_number", ""), now_str, data.get("generated_by", "Staff"),
+            "Generated", "", None, data.get("remarks", ""),
+            data.get("generated_by", "Staff"), "Generated", now_str
+        ))
+
+    conn.commit()
+    conn.close()
+    return comm_id
+
+
+def mark_vendor_communication_sent(comm_id, user_name="Staff", channel_note="Marked Sent via WhatsApp"):
+    """Explicitly marks a communication as Sent (never triggered automatically just by opening link)."""
+    conn = get_connection()
+    c = conn.cursor()
+    row = c.execute("SELECT * FROM vendor_communications WHERE comm_id = ?", (comm_id,)).fetchone()
+    if not row:
+        conn.close()
+        return False, "Communication record not found."
+    rec = dict(row)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    c.execute("""
+        UPDATE vendor_communications
+        SET sent_status = 'Sent', sent_at = ?, updated_at = ?
+        WHERE comm_id = ?
+    """, (now_str, now_str, comm_id))
+
+    sids = []
+    try:
+        sids = json.loads(rec.get("service_ids_json") or "[]")
+    except Exception:
+        sids = []
+
+    msg_type = rec.get("message_type", "")
+    auto_status_map = {
+        "Availability Enquiry": "Availability Requested",
+        "Booking Confirmation": "Booking Confirmation Sent",
+        "Rate Negotiation": "Negotiation Pending",
+        "Reconfirmation Reminder": "Reconfirmation Due"
+    }
+    target_svc_status = auto_status_map.get(msg_type)
+
+    for sid in (sids or ["ALL"]):
+        hist_id = f"VCH-{datetime.now().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(2).upper()}"
+        c.execute("""
+            INSERT INTO vendor_communication_history (
+                history_id, comm_id, quotation_id, quotation_revision, booking_id,
+                vendor_id, vendor_name, service_id, message_type, message_content,
+                whatsapp_number, generated_date, generated_by, sent_status,
+                vendor_reply, reply_date, remarks, action_by, action_type, created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            hist_id, comm_id, rec["quotation_id"], rec["quotation_revision"], rec.get("booking_id", ""),
+            rec.get("vendor_id", ""), rec.get("vendor_name", ""), sid, msg_type, rec["message_content"],
+            rec.get("whatsapp_number", ""), rec["generated_date"], rec.get("generated_by", ""),
+            "Sent", rec.get("vendor_reply", ""), rec.get("reply_date"), channel_note,
+            user_name, "Marked Sent", now_str
+        ))
+
+    conn.commit()
+    conn.close()
+
+    if target_svc_status:
+        for sid in sids:
+            update_vendor_service_status(rec["quotation_id"], sid, target_svc_status, user_name=user_name, notes=f"Comm {comm_id} marked Sent")
+
+    return True, f"Communication {comm_id} marked as Sent."
+
+
+def record_vendor_communication_reply(comm_id, reply_text, new_service_status=None, user_name="Staff", remarks=""):
+    """Records a vendor's reply, appends immutable history entry, and optionally updates service status."""
+    conn = get_connection()
+    c = conn.cursor()
+    row = c.execute("SELECT * FROM vendor_communications WHERE comm_id = ?", (comm_id,)).fetchone()
+    if not row:
+        conn.close()
+        return False, "Communication record not found."
+    rec = dict(row)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    c.execute("""
+        UPDATE vendor_communications
+        SET vendor_reply = ?, reply_date = ?, remarks = ?, sent_status = 'Replied', updated_at = ?
+        WHERE comm_id = ?
+    """, (reply_text.strip(), now_str, remarks.strip() or rec.get("remarks", ""), now_str, comm_id))
+
+    sids = []
+    try:
+        sids = json.loads(rec.get("service_ids_json") or "[]")
+    except Exception:
+        sids = []
+
+    for sid in (sids or ["ALL"]):
+        hist_id = f"VCH-{datetime.now().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(2).upper()}"
+        c.execute("""
+            INSERT INTO vendor_communication_history (
+                history_id, comm_id, quotation_id, quotation_revision, booking_id,
+                vendor_id, vendor_name, service_id, message_type, message_content,
+                whatsapp_number, generated_date, generated_by, sent_status,
+                vendor_reply, reply_date, remarks, action_by, action_type, created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            hist_id, comm_id, rec["quotation_id"], rec["quotation_revision"], rec.get("booking_id", ""),
+            rec.get("vendor_id", ""), rec.get("vendor_name", ""), sid, rec["message_type"], rec["message_content"],
+            rec.get("whatsapp_number", ""), rec["generated_date"], rec.get("generated_by", ""),
+            "Replied", reply_text.strip(), now_str, remarks.strip(),
+            user_name, "Vendor Reply Recorded", now_str
+        ))
+
+    conn.commit()
+    conn.close()
+
+    if new_service_status and new_service_status in VENDOR_COMM_STATUSES:
+        for sid in sids:
+            update_vendor_service_status(rec["quotation_id"], sid, new_service_status, user_name=user_name, notes=f"Vendor reply recorded on {comm_id}")
+
+    return True, f"Vendor reply recorded for {comm_id}."
+
+
+def get_vendor_communications(quotation_id=None, booking_id=None, vendor_id=None, limit=200):
+    conn = get_connection()
+    c = conn.cursor()
+    q = "SELECT * FROM vendor_communications WHERE 1=1"
+    params = []
+    if quotation_id:
+        q += " AND quotation_id = ?"
+        params.append(quotation_id)
+    if booking_id:
+        q += " AND booking_id = ?"
+        params.append(booking_id)
+    if vendor_id:
+        q += " AND vendor_id = ?"
+        params.append(vendor_id)
+    q += " ORDER BY generated_date DESC LIMIT ?"
+    params.append(limit)
+    rows = [dict(r) for r in c.execute(q, params).fetchall()]
+    conn.close()
+    for r in rows:
+        try:
+            r["service_ids"] = json.loads(r.get("service_ids_json") or "[]")
+        except Exception:
+            r["service_ids"] = []
+    return rows
+
+
+def get_vendor_communication_history(quotation_id=None, booking_id=None, vendor_id=None, limit=300):
+    conn = get_connection()
+    c = conn.cursor()
+    q = "SELECT * FROM vendor_communication_history WHERE 1=1"
+    params = []
+    if quotation_id:
+        q += " AND quotation_id = ?"
+        params.append(quotation_id)
+    if booking_id:
+        q += " AND booking_id = ?"
+        params.append(booking_id)
+    if vendor_id:
+        q += " AND vendor_id = ?"
+        params.append(vendor_id)
+    q += " ORDER BY created_at DESC LIMIT ?"
+    params.append(limit)
+    rows = [dict(r) for r in c.execute(q, params).fetchall()]
+    conn.close()
+    return rows
+
+
+def sync_vendor_reconfirmation_reminders(duty_sheet_id=None):
+    """
+    Synchronizes dual reconfirmation reminder schedules (1st reminder = 5 days before,
+    2nd reminder = 4 days before if still pending) in vendor_reconfirmation_reminders.
+    Cancelled services are marked Cancelled and never generate reminders.
+    """
+    settings = get_settings()
+    try:
+        first_days = int(settings.get("REMINDER_DAYS_BEFORE", 5) or 5)
+    except Exception:
+        first_days = 5
+    try:
+        second_days = int(settings.get("REMINDER_SECOND_DAYS_BEFORE", 4) or 4)
+    except Exception:
+        second_days = 4
+    if second_days >= first_days:
+        second_days = max(1, first_days - 1)
+
+    conn = get_connection()
+    c = conn.cursor()
+    if duty_sheet_id:
+        ds_list = [dict(r) for r in c.execute("SELECT * FROM vendor_duty_sheets WHERE duty_sheet_id = ?", (duty_sheet_id,)).fetchall()]
+    else:
+        ds_list = [dict(r) for r in c.execute("SELECT * FROM vendor_duty_sheets").fetchall()]
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for ds in ds_list:
+        ds_id = ds["duty_sheet_id"]
+        s_date = ds.get("travel_date")
+        if not s_date:
+            continue
+        r1 = calculate_reminder_date(s_date, first_days)
+        r2 = calculate_reminder_date(s_date, second_days)
+        b_stat = ds.get("booking_status", "Confirmed")
+        v_stat = ds.get("vendor_confirmation_status", "Not Contacted")
+
+        if b_stat == "Cancelled":
+            sched_status = "Cancelled"
+        elif b_stat in ("Completed", "Reconfirmed") or v_stat == "Reconfirmed":
+            sched_status = "Reconfirmed"
+        else:
+            sched_status = "Pending"
+
+        existing = c.execute("SELECT * FROM vendor_reconfirmation_reminders WHERE duty_sheet_id = ?", (ds_id,)).fetchone()
+        if existing:
+            keep_status = sched_status if sched_status in ("Cancelled", "Reconfirmed") else existing["status"]
+            if keep_status in ("Cancelled", "Reconfirmed") and sched_status == "Pending":
+                keep_status = "Pending"
+            c.execute("""
+                UPDATE vendor_reconfirmation_reminders
+                SET service_date = ?, first_reminder_date = ?, second_reminder_date = ?,
+                    vendor_id = ?, vendor_name = ?, status = ?, updated_at = ?
+                WHERE duty_sheet_id = ?
+            """, (s_date, r1, r2, ds.get("vendor_id", ""), ds.get("vendor_name", ""), keep_status, now_str, ds_id))
+        else:
+            sched_id = f"VRS-{ds_id}"
+            c.execute("""
+                INSERT INTO vendor_reconfirmation_reminders (
+                    reminder_schedule_id, duty_sheet_id, booking_id, quotation_id, service_id,
+                    vendor_id, vendor_name, service_date, first_reminder_date, second_reminder_date,
+                    first_sent_at, second_sent_at, status, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, (
+                sched_id, ds_id, ds.get("booking_id", ""), ds.get("quotation_id", ""),
+                ds.get("service_id", ""), ds.get("vendor_id", ""), ds.get("vendor_name", ""),
+                s_date, r1, r2, None, None, sched_status, now_str
+            ))
+
+    conn.commit()
+    conn.close()
+    return True
+
+
+def get_vendor_reconfirmation_reminders(quotation_id=None, booking_id=None):
+    sync_vendor_reconfirmation_reminders()
+    conn = get_connection()
+    c = conn.cursor()
+    q = "SELECT * FROM vendor_reconfirmation_reminders WHERE 1=1"
+    params = []
+    if quotation_id:
+        q += " AND quotation_id = ?"
+        params.append(quotation_id)
+    if booking_id:
+        q += " AND booking_id = ?"
+        params.append(booking_id)
+    q += " ORDER BY service_date ASC"
+    rows = [dict(r) for r in c.execute(q, params).fetchall()]
+    conn.close()
+    return rows
+
+
+def compare_quotation_revisions_for_vendor_impact(old_qid, new_qid):
+    """
+    Compares two quotation revisions (e.g., R0 vs R1) to identify all vendor-impacting changes:
+      - Travel / service dates
+      - Passenger quantities (Adults / Children / Infants)
+      - Hotels, Transfers, Sightseeing, Vehicle Types, Vendor Costs
+    Flags any already-confirmed vendor bookings that require revised communication & reconfirmation
+    without silently overwriting confirmed bookings.
+    """
+    q_old = get_quotation_by_id(old_qid)
+    q_new = get_quotation_by_id(new_qid)
+    if not q_old or not q_new:
+        return {"has_changes": False, "changes": [], "affected_confirmed_bookings": []}
+
+    p_old = (q_old.get("details") or {}).get("payload") or {}
+    p_new = (q_new.get("details") or {}).get("payload") or {}
+    changes = []
+
+    if q_old.get("travel_start_date") != q_new.get("travel_start_date") or q_old.get("return_date") != q_new.get("return_date"):
+        changes.append({
+            "category": "Travel Dates",
+            "old": f"{q_old.get('travel_start_date')} to {q_old.get('return_date')}",
+            "new": f"{q_new.get('travel_start_date')} to {q_new.get('return_date')}"
+        })
+
+    old_pax = f"{q_old.get('adults',0)}A/{q_old.get('children',0)}C/{q_old.get('infants',0)}I"
+    new_pax = f"{q_new.get('adults',0)}A/{q_new.get('children',0)}C/{q_new.get('infants',0)}I"
+    if old_pax != new_pax:
+        changes.append({"category": "Passenger Quantities", "old": old_pax, "new": new_pax})
+
+    # Hotels comparison
+    old_h = [(h.get("hotel_name"), str(h.get("check_in")), str(h.get("check_out")), h.get("rooms"), h.get("rate")) for h in p_old.get("hotels", [])]
+    new_h = [(h.get("hotel_name"), str(h.get("check_in")), str(h.get("check_out")), h.get("rooms"), h.get("rate")) for h in p_new.get("hotels", [])]
+    if old_h != new_h:
+        changes.append({"category": "Hotels / Room / Cost", "old": f"{len(old_h)} hotel(s)", "new": f"{len(new_h)} hotel(s) (modified)"})
+
+    # Transfers & Vehicle Types comparison
+    old_t = [(t.get("route"), str(t.get("date")), t.get("vehicle_type"), t.get("vehicles_required"), t.get("rate")) for t in p_old.get("transfers", [])]
+    new_t = [(t.get("route"), str(t.get("date")), t.get("vehicle_type"), t.get("vehicles_required"), t.get("rate")) for t in p_new.get("transfers", [])]
+    if old_t != new_t:
+        changes.append({"category": "Transfers / Vehicle Type / Cost", "old": f"{len(old_t)} transfer(s)", "new": f"{len(new_t)} transfer(s) (modified)"})
+
+    # Sightseeing comparison
+    old_s = [(s.get("attraction_name"), str(s.get("activity_date") or s.get("date")), s.get("start_time"), s.get("pricing_basis") or s.get("rate_basis"), s.get("vehicle_type")) for s in p_old.get("sightseeing", [])]
+    new_s = [(s.get("attraction_name"), str(s.get("activity_date") or s.get("date")), s.get("start_time"), s.get("pricing_basis") or s.get("rate_basis"), s.get("vehicle_type")) for s in p_new.get("sightseeing", [])]
+    if old_s != new_s:
+        changes.append({"category": "Sightseeing / Dates / Vehicle", "old": f"{len(old_s)} tour(s)", "new": f"{len(new_s)} tour(s) (modified)"})
+
+    # Check if old revision already has confirmed vendor bookings / duty sheets
+    conn = get_connection()
+    c = conn.cursor()
+    confirmed_ds = [dict(r) for r in c.execute("""
+        SELECT duty_sheet_id, booking_id, service_id, service_category, activity_attraction, vendor_name, travel_date, vendor_confirmation_status
+        FROM vendor_duty_sheets
+        WHERE quotation_id = ? AND booking_status NOT IN ('Cancelled')
+    """, (old_qid,)).fetchall()]
+    confirmed_qvs = [dict(r) for r in c.execute("""
+        SELECT service_id, service_name, vendor_name, comm_status
+        FROM quotation_vendor_services
+        WHERE quotation_id = ? AND (is_booking_confirmed = 1 OR comm_status IN ('Booking Confirmation Sent', 'Vendor Confirmed', 'Reconfirmed'))
+    """, (old_qid,)).fetchall()]
+    conn.close()
+
+    return {
+        "has_changes": len(changes) > 0,
+        "old_quotation_id": old_qid,
+        "new_quotation_id": new_qid,
+        "changes": changes,
+        "affected_confirmed_bookings": confirmed_ds,
+        "affected_confirmed_services": confirmed_qvs,
+        "requires_reconfirmation": bool(changes) and (bool(confirmed_ds) or bool(confirmed_qvs))
+    }
 
 
 # Auto-initialize database on import

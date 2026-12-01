@@ -621,12 +621,19 @@ def render_settings():
 
         rcol1, rcol2 = st.columns(2)
         with rcol1:
-            rem_days_opts = [4, 5]
+            rem_days_opts = [3, 4, 5, 6, 7]
             cur_rem_days = int(settings.get("REMINDER_DAYS_BEFORE", 5) or 5)
             d_rem_days = st.selectbox(
-                "Vendor Reconfirmation Lead Time (Days Before Service)",
+                "First Reconfirmation Reminder (Days Before Service)",
                 rem_days_opts,
-                index=rem_days_opts.index(cur_rem_days) if cur_rem_days in rem_days_opts else 1
+                index=rem_days_opts.index(cur_rem_days) if cur_rem_days in rem_days_opts else 2
+            )
+            rem_second_opts = [1, 2, 3, 4, 5]
+            cur_rem_second = int(settings.get("REMINDER_SECOND_DAYS_BEFORE", 4) or 4)
+            d_rem_second = st.selectbox(
+                "Second Reminder if Still Pending (Days Before Service)",
+                rem_second_opts,
+                index=rem_second_opts.index(cur_rem_second) if cur_rem_second in rem_second_opts else 3
             )
             d_rem_time = st.text_input(
                 "Daily Reminder Run Time (HH:MM, 24-hour)",
@@ -670,6 +677,7 @@ def render_settings():
             database.update_setting("DEFAULT_ROUNDING", d_round)
             database.update_setting("DEFAULT_ISSUING_OFFICE", d_office)
             database.update_setting("REMINDER_DAYS_BEFORE", str(d_rem_days))
+            database.update_setting("REMINDER_SECOND_DAYS_BEFORE", str(d_rem_second))
             database.update_setting("REMINDER_RUN_TIME", d_rem_time.strip() or "09:00")
             database.update_setting("REMINDER_EMAIL_ENABLED", "true" if d_email_en else "false")
             database.update_setting("SMTP_HOST", d_smtp_host.strip())

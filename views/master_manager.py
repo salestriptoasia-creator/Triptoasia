@@ -31,22 +31,25 @@ MASTERS_META = [
     {
         "table": "supplier_master",
         "name": "02_SUPPLIER_MASTER",
-        "title": "Suppliers & Contacts",
+        "title": "Vendors & Suppliers Master (WhatsApp Ready)",
         "pk_col": "supplier_id",
         "label_col": "supplier_name",
         "id_prefix": "SUP",
         "fields": [
-            {"key": "supplier_id", "label": "Supplier ID", "type": "id"},
-            {"key": "supplier_name", "label": "Supplier / Partner Name", "type": "text", "required": True},
-            {"key": "service_type", "label": "Service Category", "type": "select", "options": ["Hotels", "Transfers & Vehicles", "Sightseeing & Boats", "Sightseeing", "Transfers & Boats", "Tour Guides", "Extra Services", "General Supplier"], "default": "Hotels"},
+            {"key": "supplier_id", "label": "Vendor / Supplier ID", "type": "id"},
+            {"key": "supplier_name", "label": "Vendor / Supplier Name", "type": "text", "required": True},
+            {"key": "service_type", "label": "Vendor Category", "type": "select", "options": ["Hotels", "Transfers & Vehicles", "Sightseeing & Boats", "Sightseeing", "Transfers & Boats", "Tour Guides", "Extra Services", "General Supplier"], "default": "Hotels"},
             {"key": "contact_person", "label": "Contact Person", "type": "text"},
-            {"key": "phone", "label": "Phone / Mobile", "type": "text"},
+            {"key": "phone", "label": "Mobile Number", "type": "text"},
+            {"key": "whatsapp_number", "label": "WhatsApp Number (with Country Code, e.g. +66...)", "type": "text"},
             {"key": "email", "label": "Email", "type": "text"},
-            {"key": "destination", "label": "Operating Destination", "type": "text", "default": "Bangkok & Pattaya"},
+            {"key": "destination", "label": "Destination", "type": "text", "default": "Bangkok & Pattaya"},
+            {"key": "preferred_language", "label": "Preferred Language", "type": "select", "options": ["English", "Thai", "Hindi", "Mandarin", "Arabic"], "default": "English"},
             {"key": "payment_terms", "label": "Payment Terms", "type": "select", "options": ["Advance Deposit", "Credit 7 Days", "Credit 15 Days", "Credit 30 Days", "Weekly Settlement", "Advance Voucher"], "default": "Advance Deposit"},
             {"key": "bank_details", "label": "Bank Details", "type": "textarea"},
+            {"key": "remarks", "label": "Remarks", "type": "textarea"},
             {"key": "is_global", "label": "Global Service (All Destinations)", "type": "bool", "default": 0},
-            {"key": "status", "label": "Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
+            {"key": "status", "label": "Vendor Status", "type": "select", "options": ["Active", "Inactive"], "default": "Active"}
         ]
     },
     {

@@ -438,6 +438,11 @@ def render_quotations_history():
             st.success(ds_res["message"])
             st.rerun()
 
+        if st.button("💬 Vendor Communication (WhatsApp)", key="btn_hist_vendor_comm", use_container_width=True):
+            st.session_state["vc_preselect_qid"] = sel_qid
+            st.session_state["nav_redirect"] = "💬 Operations: Vendor Communication"
+            st.rerun()
+
         # WhatsApp Preview + Launcher
         office_snap = payload.get("company_snapshot") or database.get_document_company_snapshot(payload.get("issuing_office"))
         wa_text = whatsapp_builder.build_whatsapp_message(payload, totals, sel_qid, settings, office_snap)

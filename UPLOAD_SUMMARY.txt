@@ -2,7 +2,7 @@
   TRIPTOASIA DMC - GITHUB UPLOAD PACKAGE SUMMARY
 ============================================================================
 
-Export Date & Time:        01-12-2026 10:27:20
+Export Date & Time:        01-12-2026 11:56:19
 Source Project Folder:     E:\0 Prexa\QUICK TRIPTOASIA
 Destination Upload Folder: E:\0 Prexa\QUICK TRIPTOASIA\GITHUB_UPLOAD
 Target GitHub Repo:        https://github.com/salestriptoasia-creator/Triptoasia
@@ -11,9 +11,9 @@ Target Branch:             main
 ----------------------------------------------------------------------------
 FILE METRICS:
 ----------------------------------------------------------------------------
-Total Files Prepared:      48
+Total Files Prepared:      51
 Total Directories:         11
-Total Uncompressed Size:   1.08 MB (1102.1 KB)
+Total Uncompressed Size:   1.19 MB (1220.5 KB)
 
 ----------------------------------------------------------------------------
 SECURITY & EXCLUSIONS APPLIED:

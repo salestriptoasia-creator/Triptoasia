@@ -13,6 +13,7 @@ from views.quotations_history import render_quotations_history
 from views.master_manager import render_master_manager
 from views.settings import render_settings
 from views.duty_sheet import render_duty_sheet
+from views.vendor_communication import render_vendor_communication
 
 # Configure Streamlit Page
 st.set_page_config(
@@ -299,6 +300,7 @@ def main():
             "📊 Executive Dashboard",
             "📝 Create Quotation",
             "📋 Quotations & Bookings",
+            "💬 Operations: Vendor Communication",
             "🗓️ Operations: Duty Sheet & Vendors",
             "🗂️ 10 Master Sheets & Rates",
             "⚙️ Settings & Bank Details"
@@ -308,6 +310,7 @@ def main():
             "📊 Executive Dashboard",
             "📝 Create Quotation",
             "📋 Quotations & Bookings",
+            "💬 Operations: Vendor Communication",
             "🗓️ Operations: Duty Sheet & Vendors",
             "🗂️ 10 Master Sheets & Rates"
         ]
@@ -319,6 +322,7 @@ def main():
         ]
     elif user_role == "Reservation Staff":
         menu_options = [
+            "💬 Operations: Vendor Communication",
             "🗓️ Operations: Duty Sheet & Vendors",
             "📋 Quotations & Bookings",
             "🗂️ 10 Master Sheets & Rates"
@@ -327,6 +331,7 @@ def main():
         menu_options = [
             "📝 Create Quotation",
             "📋 Quotations & Bookings",
+            "💬 Operations: Vendor Communication",
             "🗓️ Operations: Duty Sheet & Vendors"
         ]
     
@@ -388,6 +393,8 @@ def main():
         render_quotation_builder()
     elif selected_page == "📋 Quotations & Bookings":
         render_quotations_history()
+    elif selected_page == "💬 Operations: Vendor Communication":
+        render_vendor_communication()
     elif selected_page == "🗓️ Operations: Duty Sheet & Vendors":
         render_duty_sheet()
     elif selected_page == "🗂️ 10 Master Sheets & Rates":
