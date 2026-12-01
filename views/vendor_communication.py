@@ -12,12 +12,16 @@ Subsections:
 """
 
 import hashlib
+import importlib
 import pandas as pd
 import streamlit as st
 
 import database
 import reminder_scheduler
 import vendor_comm_engine
+
+if not hasattr(database, "extract_quotation_vendor_services"):
+    database = importlib.reload(database)
 
 
 def _current_user():
@@ -460,6 +464,15 @@ def render_vendor_communication():
     q_ctx = vendor_comm_engine.build_quotation_context(sel_qid)
     if not q_ctx:
         st.error("Unable to load saved quotation details.")
+        return
+
+    if not hasattr(database, "extract_quotation_vendor_services"):
+        importlib.reload(database)
+    if not hasattr(database, "extract_quotation_vendor_services"):
+        st.error(
+            "⚠️ **Deployment Out of Sync:** Your server is running an older `database.py` that is missing the Vendor Communication backend functions. "
+            "Please upload the latest `database.py` to GitHub and click **Manage app → Reboot app** on Streamlit Cloud."
+        )
         return
 
     services = database.extract_quotation_vendor_services(sel_qid, force_refresh=force_sync)

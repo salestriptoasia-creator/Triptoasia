@@ -10,6 +10,7 @@ Implements Module 9 (A-I):
   - Automated Vendor Reconfirmation Reminders (4-5 days prior) & Reminder History Audit
 """
 
+import importlib
 import io
 from datetime import date, datetime, timedelta
 import pandas as pd
@@ -19,6 +20,9 @@ import database
 import models
 import pdf_generator
 import reminder_scheduler
+
+if not hasattr(database, "get_duty_sheets"):
+    database = importlib.reload(database)
 
 
 def _current_user():

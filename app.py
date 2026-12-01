@@ -4,9 +4,17 @@ Streamlit Web Application
 Version: 2.0.0
 """
 
+import importlib
 import streamlit as st
 import os
 import database
+import models
+
+# Self-heal stale module cache after hot-deploy on Streamlit Cloud
+if not hasattr(database, "extract_quotation_vendor_services") or not hasattr(database, "get_duty_sheets"):
+    database = importlib.reload(database)
+if not hasattr(models, "SIGHTSEEING_PRICING_MODES") or not hasattr(models, "build_destination_stay_details"):
+    models = importlib.reload(models)
 from views.dashboard import render_dashboard
 from views.quotation_builder import render_quotation_builder
 from views.quotations_history import render_quotations_history
